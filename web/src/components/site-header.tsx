@@ -6,6 +6,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Shell } from "@/components/primitives";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { SITE } from "@/lib/site";
 
 const NAV = [
   { href: "#how", label: "How it works" },
@@ -14,7 +15,7 @@ const NAV = [
   { href: "#install", label: "Install" },
 ];
 
-export const GITHUB_URL = "https://github.com/tejhagargi9/Diffscore";
+export const GITHUB_URL = SITE.repo;
 
 export function SiteHeader() {
   // The border starts transparent and appears on scroll, as on brainstack.
