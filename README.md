@@ -112,4 +112,9 @@ Not yet — there's no code to run. Once Phase 1 lands this section becomes
 
 ## License
 
-Not yet chosen.
+[MIT](LICENSE). Use it, fork it, ship it in a closed product — no conditions
+beyond keeping the copyright notice.
+
+The name and the brand assets are not covered by that licence; see
+[TRADEMARK.md](TRADEMARK.md). Short version: use the mark to refer to this
+project freely, give a fork its own name.
