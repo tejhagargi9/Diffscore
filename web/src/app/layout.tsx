@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
 import { ThemeProvider } from "@/components/theme-provider";
+import { SITE } from "@/lib/site";
 import "./globals.css";
 
 const inter = Inter({
@@ -22,49 +23,47 @@ const spaceGrotesk = Space_Grotesk({
   display: "swap",
 });
 
-const title = "Diffscore";
-const description =
-  "Pre-deploy regression tests for LLM prompts, with scoring you can verify.";
-
 export const metadata: Metadata = {
-  metadataBase: new URL("https://diffscore.space"),
+  metadataBase: new URL(SITE.url),
   title: {
-    default: `${title} — ${description}`,
-    template: `%s · ${title}`,
+    default: SITE.title,
+    template: `%s · ${SITE.name}`,
   },
-  description,
-  applicationName: title,
-  keywords: [
-    "LLM evaluation",
-    "prompt regression testing",
-    "LLM-as-judge",
-    "Cohen's kappa",
-    "McNemar test",
-    "prompt engineering",
-    "CI for prompts",
-  ],
-  authors: [{ name: "Tej Hagargi" }],
+  description: SITE.description,
+  applicationName: SITE.name,
+  keywords: [...SITE.keywords],
+  authors: [{ name: SITE.author }],
+  creator: SITE.author,
+  publisher: SITE.author,
+  category: "technology",
+
+  // Without this every ?utm_source= and ?ref= variant is a separate URL to
+  // Google. One self-referencing canonical collapses them.
+  alternates: { canonical: "/" },
+
   openGraph: {
     type: "website",
-    url: "https://diffscore.space",
-    siteName: title,
-    title,
-    description,
+    url: SITE.url,
+    siteName: SITE.name,
+    locale: "en_US",
+    title: SITE.socialTitle,
+    description: SITE.description,
     images: [
       {
         url: "/social/og-image.png",
         width: 1200,
         height: 630,
-        alt: `${title} — ${description}`,
+        alt: SITE.socialTitle,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title,
-    description,
+    title: SITE.socialTitle,
+    description: SITE.description,
     images: ["/social/twitter-card.png"],
   },
+
   // Paths and filenames come from diffscore-brand/head-snippet.html.
   icons: {
     icon: [
@@ -76,7 +75,18 @@ export const metadata: Metadata = {
     apple: [{ url: "/icons/apple-touch-icon.png" }],
   },
   manifest: "/site.webmanifest",
-  robots: { index: true, follow: true },
+
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
+  },
 };
 
 export const viewport: Viewport = {
