@@ -317,7 +317,9 @@ These are the items that decide whether the project reads as finished, and they'
 - [ ] **Claim the remaining handles.** `diffscore` on PyPI and npm, and the GitHub org. The domain is registered.
 - [ ] **Real test cases to build the gold set from.** Pull actual prompts and inputs from Bloort.ai or Meetignite. Invented cases produce an invented judge.
 - [ ] **100 hand-labelled outputs.** The single highest-value non-code asset. Twenty a day during week 1.
-- [ ] **A licence.** MIT unless you have a reason. Decide at first commit, not at launch.
+- [x] **A licence.** MIT, with the brand assets carved out in `TRADEMARK.md`. The category
+      splits MIT (promptfoo) and Apache-2.0 (deepeval, opik); the restrictive ones (Langfuse,
+      Phoenix/ELv2) are venture-backed firms protecting a hosted product, which this is not.
 - [ ] **A README that opens with the positioning sentence.** "Pre-deploy regression tests for LLM prompts, with scoring you can verify." Then a screenshot of a diff with a p-value, then install in three lines.
 - [ ] **A 90-second demo video.** Loom or OBS. More people will watch this than will clone the repo.
 - [ ] **The judge calibration blog post.** Your own kappa numbers, before and after fixing the rubric.
