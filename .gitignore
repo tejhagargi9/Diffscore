@@ -30,3 +30,6 @@ Thumbs.db
 # Local data
 *.db
 *.sqlite3
+
+# Brand kit source archive (contents live in brand/ and web/public/)
+diffscore-brand.zip

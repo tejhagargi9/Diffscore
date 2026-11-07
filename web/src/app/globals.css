@@ -1,0 +1,471 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ───────────────────────────────────────────────────────────────────────────
+   Diffscore token layer.
+   Palette and typeface from diffscore-brand/README.md; structure, elevation
+   and the .invert-theme mechanism from docs/ui-design-language.md.
+
+   Four rules this file enforces:
+   1. The brand palette wins. Paper #FAFAF8, Ink #121417, accent #0E7C66
+      (#2BB894 on dark), Grey #7A858C, Muted #5A646B.
+   2. Warm paper, cool ink. The light ground is faintly yellow and every grey
+      above it is faintly blue. Both are deliberate; neither is a default.
+   3. There is exactly one green, and it is the brand accent. The logo already
+      means "taller teal bar = the new run is better", so `improved` reuses the
+      accent rather than introducing a second, competing green. `regressed` is
+      red, `untrusted` amber, `unchanged` grey.
+   4. Shadows are tinted with ink, never pure black.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, "SF Mono", Menlo,
+    Consolas, monospace;
+  /* Space Grotesk is the brand's wordmark face. It carries the display sizes
+     too, so headings and the logo are set in the same voice. */
+  --font-display: var(--font-space-grotesk), var(--font-inter), ui-sans-serif,
+    system-ui, sans-serif;
+  --font-heading: var(--font-display);
+
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-canvas: var(--canvas);
+  --color-link: var(--link);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-text: var(--brand-text);
+
+  /* Verdicts — the only saturated colours in the system. */
+  --color-improved: var(--improved);
+  --color-improved-soft: var(--improved-soft);
+  --color-improved-text: var(--improved-text);
+  --color-regressed: var(--regressed);
+  --color-regressed-soft: var(--regressed-soft);
+  --color-regressed-text: var(--regressed-text);
+  --color-unchanged: var(--unchanged);
+  --color-untrusted: var(--untrusted);
+  --color-untrusted-soft: var(--untrusted-soft);
+  --color-untrusted-text: var(--untrusted-text);
+
+  /* 6px chrome / 11px cards, from --radius: 0.5rem.
+     button rounded-md -> 6.4px · card rounded-xl -> 11.2px */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* Ink-tinted elevation. Alphas stay between 4% and 14%. */
+  --shadow-xs: 0 1px 2px var(--shadow-ink-05);
+  --shadow-sm: 0 1px 3px var(--shadow-ink-07), 0 1px 2px var(--shadow-ink-04);
+  --shadow-md: 0 4px 16px var(--shadow-ink-07);
+  --shadow-lg: 0 12px 32px var(--shadow-ink-10);
+  --shadow-xl: 0 20px 48px var(--shadow-ink-14);
+
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-entrance: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ── Light ───────────────────────────────────────────────────────────────── */
+:root {
+  /* Cool grey ramp, anchored on the brand's Grey #7A858C and Ink #121417.
+     Geist's step shape, re-tinted to ~203° at low saturation. */
+  --gray-100: hsl(200 14% 96%);
+  --gray-200: hsl(200 13% 92%);
+  --gray-300: hsl(200 12% 89%);
+  --gray-400: hsl(200 12% 91%);
+  --gray-500: hsl(201 10% 79%);
+  --gray-600: hsl(202 8% 66%);
+  --gray-700: #7a858c; /* brand Grey — graphic only, never small text */
+  --gray-800: #5a646b; /* brand Muted text — labels, captions, eyebrows */
+  --gray-900: #454f57; /* secondary body */
+  --gray-1000: #121417; /* brand Ink */
+
+  --background: #ffffff;
+  --canvas: #fafaf8; /* brand Paper */
+  --foreground: var(--gray-1000);
+
+  --card: hsl(0 0% 100%);
+  --card-foreground: var(--gray-1000);
+  --popover: hsl(0 0% 100%);
+  --popover-foreground: var(--gray-1000);
+
+  /* Primary stays Ink. The accent is reserved, so buttons don't dilute it. */
+  --primary: var(--gray-1000);
+  --primary-foreground: #fafaf8;
+  --secondary: var(--gray-100);
+  --secondary-foreground: var(--gray-1000);
+
+  --muted: var(--gray-100);
+  --muted-foreground: var(--gray-900);
+  --subtle-foreground: var(--gray-800);
+
+  --accent: var(--gray-100);
+  --accent-foreground: var(--gray-1000);
+
+  --border: var(--gray-200);
+  --border-strong: var(--gray-500);
+  --input: var(--gray-300);
+
+  /* Brand accent. Links, focus and the improved verdict. */
+  --brand: #0e7c66;
+  --brand-soft: hsl(167 44% 95%);
+  --brand-text: hsl(168 80% 22%);
+  --ring: #0e7c66;
+  --link: #0e7c66;
+
+  --destructive: hsl(0 72% 51%);
+
+  /* One green in the system, and it is the brand's. */
+  --improved: var(--brand);
+  --improved-soft: var(--brand-soft);
+  --improved-text: var(--brand-text);
+  --regressed: hsl(0 72% 51%); /* #dc2626 */
+  --regressed-soft: hsl(0 86% 97%);
+  --regressed-text: hsl(0 70% 42%);
+  --unchanged: var(--gray-700);
+  --untrusted: hsl(32 95% 44%); /* #d97706 */
+  --untrusted-soft: hsl(38 92% 95%);
+  --untrusted-text: hsl(26 90% 37%);
+
+  --radius: 0.5rem;
+
+  /* Ink shadow. Tinted with the brand Ink's hue, never pure black. */
+  --shadow-ink-04: hsl(210 12% 8% / 0.04);
+  --shadow-ink-05: hsl(210 12% 8% / 0.05);
+  --shadow-ink-07: hsl(210 12% 8% / 0.07);
+  --shadow-ink-10: hsl(210 12% 8% / 0.1);
+  --shadow-ink-14: hsl(210 12% 8% / 0.14);
+
+  /* Geist's border-as-ring. Costs no layout space. */
+  --ring-hairline: 0 0 0 1px hsl(210 12% 8% / 0.1);
+  --grid-line: hsl(210 12% 8% / 0.08);
+}
+
+/* ── Dark ────────────────────────────────────────────────────────────────── */
+.dark {
+  --gray-100: hsl(210 11% 11%);
+  --gray-200: hsl(210 11% 14%);
+  --gray-300: hsl(210 10% 18%);
+  --gray-400: hsl(210 10% 21%);
+  --gray-500: hsl(208 9% 29%);
+  --gray-600: hsl(205 8% 53%);
+  --gray-700: hsl(203 7% 56%);
+  --gray-800: #949ea5;
+  --gray-900: #b7c0c6;
+  --gray-1000: hsl(200 14% 95%);
+
+  --background: #121417; /* brand Ink */
+  --canvas: hsl(210 13% 6%);
+  --foreground: var(--gray-1000);
+
+  --card: hsl(210 11% 11%);
+  --card-foreground: var(--gray-1000);
+  --popover: hsl(210 11% 13%);
+  --popover-foreground: var(--gray-1000);
+
+  --primary: var(--gray-1000);
+  --primary-foreground: #121417;
+  --secondary: var(--gray-200);
+  --secondary-foreground: var(--gray-1000);
+
+  --muted: var(--gray-200);
+  --muted-foreground: var(--gray-900);
+  --subtle-foreground: var(--gray-800);
+
+  --accent: var(--gray-300);
+  --accent-foreground: var(--gray-1000);
+
+  --border: hsl(0 0% 100% / 0.1);
+  --border-strong: hsl(0 0% 100% / 0.22);
+  --input: hsl(0 0% 100% / 0.15);
+
+  /* #2BB894 — the README is explicit that #0E7C66 goes muddy on ink. */
+  --brand: #2bb894;
+  --brand-soft: hsl(167 45% 12%);
+  --brand-text: hsl(164 60% 66%);
+  --ring: #2bb894;
+  --link: hsl(164 58% 60%);
+
+  --destructive: hsl(0 84% 65%);
+
+  --improved: var(--brand);
+  --improved-soft: var(--brand-soft);
+  --improved-text: var(--brand-text);
+  --regressed: hsl(0 84% 65%);
+  --regressed-soft: hsl(0 55% 15%);
+  --regressed-text: hsl(0 90% 78%);
+  --unchanged: var(--gray-700);
+  --untrusted: hsl(38 92% 56%);
+  --untrusted-soft: hsl(32 60% 13%);
+  --untrusted-text: hsl(38 95% 70%);
+
+  --shadow-ink-04: hsl(210 20% 2% / 0.3);
+  --shadow-ink-05: hsl(210 20% 2% / 0.36);
+  --shadow-ink-07: hsl(210 20% 2% / 0.44);
+  --shadow-ink-10: hsl(210 20% 2% / 0.55);
+  --shadow-ink-14: hsl(210 20% 2% / 0.66);
+
+  --ring-hairline: 0 0 0 1px hsl(0 0% 100% / 0.12);
+  --grid-line: hsl(0 0% 100% / 0.1);
+
+  color-scheme: dark;
+}
+
+/* Flips a subtree relative to its parent — Geist's .invert-theme.
+   Used for the dark CI/terminal panels inside the light page. */
+.invert-theme {
+  --gray-100: hsl(210 11% 11%);
+  --gray-200: hsl(210 11% 14%);
+  --gray-300: hsl(210 10% 18%);
+  --gray-400: hsl(210 10% 21%);
+  --gray-500: hsl(208 9% 29%);
+  --gray-600: hsl(205 8% 53%);
+  --gray-700: hsl(203 7% 56%);
+  --gray-800: #949ea5;
+  --gray-900: #b7c0c6;
+  --gray-1000: hsl(200 14% 95%);
+
+  --background: #121417;
+  --canvas: hsl(210 13% 6%);
+  --foreground: var(--gray-1000);
+  --card: hsl(210 11% 11%);
+  --card-foreground: var(--gray-1000);
+  --muted: var(--gray-200);
+  --muted-foreground: var(--gray-900);
+  --subtle-foreground: var(--gray-800);
+  --border: hsl(0 0% 100% / 0.1);
+  --border-strong: hsl(0 0% 100% / 0.22);
+  --primary: var(--gray-1000);
+  --primary-foreground: #121417;
+
+  --brand: #2bb894;
+  --brand-soft: hsl(167 45% 12%);
+  --brand-text: hsl(164 60% 66%);
+  --link: hsl(164 58% 60%);
+
+  --improved: var(--brand);
+  --improved-soft: var(--brand-soft);
+  --improved-text: var(--brand-text);
+  --regressed: hsl(0 84% 65%);
+  --regressed-soft: hsl(0 55% 15%);
+  --regressed-text: hsl(0 90% 78%);
+  --unchanged: var(--gray-700);
+  --untrusted: hsl(38 92% 56%);
+  --untrusted-soft: hsl(32 60% 13%);
+  --untrusted-text: hsl(38 95% 70%);
+
+  --ring-hairline: 0 0 0 1px hsl(0 0% 100% / 0.12);
+  --grid-line: hsl(0 0% 100% / 0.1);
+
+  color-scheme: dark;
+}
+
+.dark .invert-theme {
+  --gray-100: hsl(200 14% 96%);
+  --gray-200: hsl(200 13% 92%);
+  --gray-300: hsl(200 12% 89%);
+  --gray-400: hsl(200 12% 91%);
+  --gray-500: hsl(201 10% 79%);
+  --gray-600: hsl(202 8% 66%);
+  --gray-700: #7a858c;
+  --gray-800: #5a646b; /* brand Muted text */
+  --gray-900: #454f57; /* secondary body */
+  --gray-1000: #121417;
+
+  --background: #ffffff;
+  --canvas: #fafaf8;
+  --foreground: var(--gray-1000);
+  --card: hsl(0 0% 100%);
+  --card-foreground: var(--gray-1000);
+  --muted: var(--gray-100);
+  --muted-foreground: var(--gray-900);
+  --subtle-foreground: var(--gray-800);
+  --border: var(--gray-200);
+  --border-strong: var(--gray-500);
+  --primary: var(--gray-1000);
+  --primary-foreground: #fafaf8;
+
+  --brand: #0e7c66;
+  --brand-soft: hsl(167 44% 95%);
+  --brand-text: hsl(168 80% 22%);
+  --link: #0e7c66;
+
+  --improved: var(--brand);
+  --improved-soft: var(--brand-soft);
+  --improved-text: var(--brand-text);
+  --regressed: hsl(0 72% 51%);
+  --regressed-soft: hsl(0 86% 97%);
+  --regressed-text: hsl(0 70% 42%);
+  --unchanged: var(--gray-700);
+  --untrusted: hsl(32 95% 44%);
+  --untrusted-soft: hsl(38 92% 95%);
+  --untrusted-text: hsl(26 90% 37%);
+
+  --ring-hairline: 0 0 0 1px hsl(210 12% 8% / 0.1);
+  --grid-line: hsl(210 12% 8% / 0.08);
+
+  color-scheme: light;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    scroll-behavior: smooth;
+    scroll-padding-top: 5.5rem;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--link) 22%, transparent);
+  }
+  /* Display sizes are set in Space Grotesk, the brand's wordmark face.
+     The lockup tracks -3.6/104px, so roughly -0.034em. */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.028em;
+    text-wrap: balance;
+  }
+  h1 {
+    letter-spacing: -0.034em;
+  }
+  /* Digits must line up in every table and tile on this site. */
+  .tnum,
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@layer utilities {
+  /* Border drawn as a ring. No layout cost, composes with elevation. */
+  .hairline {
+    box-shadow: var(--ring-hairline);
+  }
+  .hairline-sm {
+    box-shadow: var(--ring-hairline), var(--shadow-xs);
+  }
+  .hairline-md {
+    box-shadow: var(--ring-hairline), var(--shadow-md);
+  }
+  .hairline-lg {
+    box-shadow: var(--ring-hairline), var(--shadow-lg);
+  }
+
+  /* 10px/600/0.1em. Does most of the work of looking designed. */
+  .eyebrow {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    line-height: 1;
+    text-transform: uppercase;
+  }
+  .eyebrow-11 {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    line-height: 1;
+    text-transform: uppercase;
+  }
+
+  /* Hairline dividers with no border maths: gap-px over --grid-line. */
+  .hairline-grid {
+    background-color: var(--grid-line);
+    gap: 1px;
+  }
+
+  .dot-grid {
+    background-image: radial-gradient(var(--grid-line) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+}
+
+/* Per-word hero reveal. Pure CSS so it needs no observer and always
+   finishes — the page is never left waiting at opacity 0. */
+@keyframes word-in {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+.word-in {
+  display: inline-block;
+  white-space: pre;
+  animation: word-in 0.62s var(--ease-entrance) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .word-in {
+    animation: none;
+    opacity: 1;
+    filter: none;
+    transform: none;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rise-in {
+  animation: rise-in 0.7s var(--ease-entrance) both;
+}

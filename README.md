@@ -1,4 +1,7 @@
-# Diffscore
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="web/public/logo/lockup-dark@2x.png">
+  <img src="web/public/logo/lockup-light@2x.png" alt="Diffscore" width="280">
+</picture>
 
 **Pre-deploy regression tests for LLM prompts, with scoring you can verify.**
 
@@ -99,6 +102,8 @@ Phase 4 is the one that matters.
   architecture, data model, the judge layer, stack, costs, traps.
 - [`docs/diffscore-roadmap.md`](docs/diffscore-roadmap.md) — in what order, with
   a gate at the end of each phase.
+- [`brand/README.md`](brand/README.md) — brand kit: palette, typeface, what to
+  use where, and the rules worth keeping.
 
 ## Getting started
 
