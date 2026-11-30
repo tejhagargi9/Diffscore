@@ -7,9 +7,10 @@
 
 [diffscore.space](https://diffscore.space) · Python 3.12 · FastAPI · Next.js 15
 
-> **Status: pre-alpha — placeholder README.**
-> Nothing is built yet. This repo currently holds the build spec and the phase
-> roadmap only. Replace this file once Phase 1 lands.
+> **Status: pre-alpha.** Phases 0–2 are in: the landing page, the backend
+> foundations, and a CLI that runs a suite with cached model calls and
+> deterministic graders. The diff with a p-value (Phase 3) and the calibrated
+> judge (Phase 4) are next — see the [roadmap](docs/diffscore-roadmap.md).
 
 ---
 
@@ -61,7 +62,7 @@ Four decisions carry the design:
 
 The interesting work is the judge layer: measuring the judge against your own
 labels (Cohen's kappa against a gold set), controlling for position, verbosity,
-self-preference and leniency bias, and never calling a two-case difference a
+self-preference and version-leak bias, and never calling a two-case difference a
 regression without a p-value.
 
 ## Stack
@@ -82,7 +83,7 @@ separate vector database.
 
 ## Roadmap
 
-~65 hours across seven phases, each with a gate to pass.
+~71 hours across seven phases, each with a gate to pass.
 
 | Phase | | Hours |
 | --- | --- | --- |
@@ -107,8 +108,37 @@ Phase 4 is the one that matters.
 
 ## Getting started
 
-Not yet — there's no code to run. Once Phase 1 lands this section becomes
-`docker compose up`.
+Needs Python 3.12+, [uv](https://docs.astral.sh/uv/) and Docker.
+
+```bash
+cp .env.example .env            # then add at least one provider key, e.g. GEMINI_API_KEY
+docker compose up -d            # postgres 16 + redis 7
+uv sync
+uv run alembic upgrade head     # create the schema
+uv run diffscore dbcheck        # confirm the database is reachable
+uv run diffscore smoke          # one model call through LiteLLM
+
+uv run diffscore run examples/support.yaml --rpm 14   # 50 cases; rerun it and it's free
+uv run diffscore runs                                 # recent runs
+uv run diffscore show <run-id> --failed --outputs     # what failed and why
+```
+
+`--rpm 14` (or `MODEL_RPM=14` in `.env`) keeps under Gemini's free-tier limit
+of 15 requests a minute. `--model` swaps in any LiteLLM model string.
+
+A suite is a YAML file: a prompt, a model, and cases with graders.
+[`examples/support.yaml`](examples/support.yaml) shows every option;
+`diffscore validate <file>` checks one without running it. Graders available
+now: `equals`, `contains`, `not_contains`, `regex`, `json_schema`,
+`max_latency_ms`, `max_cost`.
+
+Development checks:
+
+```bash
+uv run pytest && uv run ruff check . && uv run mypy
+```
+
+The landing page lives in [`web/`](web/README.md).
 
 ## License
 
