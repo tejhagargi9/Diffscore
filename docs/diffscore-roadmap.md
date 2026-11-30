@@ -115,13 +115,13 @@ Don't start a phase until its gate passes. A half-finished diff engine plus a ha
 
 **Goal:** the thing the product is named after.
 
-- [ ] Baseline pointer per suite, plus `--baseline <run_id>` to override
-- [ ] Diff engine: join two runs on `case_id`, classify each as improved / regressed / unchanged / new
-- [ ] McNemar's test via `statsmodels.stats.contingency_tables.mcnemar` on the pass→fail and fail→pass counts
-- [ ] Bootstrap confidence interval on the mean score delta, for non-binary graders
-- [ ] `diffscore diff <runA> <runB>` — verdict banner, then only the changed cases
-- [ ] Exit code 1 on a *significant* regression, 0 otherwise — this is what makes it CI-usable
-- [ ] A GitHub Actions snippet in the README that uses that exit code
+- [x] Baseline pointer per suite, plus `--baseline <run_id>` to override
+- [x] Diff engine: join two runs on `case_id`, classify each as improved / regressed / unchanged / new
+- [x] McNemar's test via `statsmodels.stats.contingency_tables.mcnemar` on the pass→fail and fail→pass counts
+- [x] Bootstrap confidence interval on the mean score delta, for non-binary graders
+- [x] `diffscore diff <runA> <runB>` — verdict banner, then only the changed cases
+- [x] Exit code 1 on a *significant* regression, 0 otherwise — this is what makes it CI-usable
+- [x] A GitHub Actions snippet in the README that uses that exit code
 
 **Gate:** change a prompt, rerun, and the terminal prints something like `regression on 4 cases (p = 0.02)` with a non-zero exit code. An insignificant change must print `no significant change (p = 0.41)` and exit 0.
 
