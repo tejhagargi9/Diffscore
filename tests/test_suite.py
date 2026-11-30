@@ -111,3 +111,20 @@ def test_no_cases_and_no_prompt(tmp_path: Path) -> None:
 def test_missing_file(tmp_path: Path) -> None:
     with pytest.raises(SuiteError, match="cannot read file"):
         load_suite(tmp_path / "nope.yaml")
+
+
+def test_x_keys_hold_anchors_and_lists_of_chunks_are_joined(tmp_path: Path) -> None:
+    body = """
+x-docs:
+  a: &plans "plans.md: Growth is $29."
+  b: &refunds "refunds.md: 14 days."
+name: rag
+prompt: Answer from the docs.
+user_template: "{{context}}\\n\\nQ: {{question}}"
+cases:
+  - id: one
+    input: {context: [*plans, *refunds], question: "Price?"}
+"""
+    spec = load_suite(write(tmp_path, body)).spec
+    user = spec.messages_for(spec.cases[0])[-1]["content"]
+    assert user == "plans.md: Growth is $29.\n\nrefunds.md: 14 days.\n\nQ: Price?"

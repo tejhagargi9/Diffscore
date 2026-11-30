@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     ollama_base_url: str = "http://localhost:11434"
     default_model: str = "gemini/gemini-3.5-flash-lite"
+    # Must differ from the model under test: models grade their own outputs generously.
+    # Default fits Gemini's free tier (gemini-3.6-flash allows only 20 requests a day);
+    # a stronger judge such as groq/llama-3.3-70b-versatile is worth a free Groq key.
+    judge_model: str = "gemini/gemini-3.1-flash-lite"
+    judge_rpm: float | None = None  # judge calls per minute when the judge has its own limit
 
     # Guardrails
     max_tokens_per_run: int = 500_000

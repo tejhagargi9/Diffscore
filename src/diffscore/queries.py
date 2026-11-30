@@ -55,8 +55,13 @@ def _summarise(run: Run) -> RunRow:
         error=run.error,
         outcomes=Counter(outcome_of(r) for r in run.results),
         cache_hits=len(run.results) - len(spent),
-        tokens=sum((r.input_tokens or 0) + (r.output_tokens or 0) for r in spent),
-        cost=sum((r.cost_usd or Decimal(0) for r in spent), Decimal(0)),
+        # Runs record their own spend (including judge calls); older runs predate that.
+        tokens=run.tokens_spent
+        if run.tokens_spent is not None
+        else sum((r.input_tokens or 0) + (r.output_tokens or 0) for r in spent),
+        cost=run.cost_spent
+        if run.cost_spent is not None
+        else sum((r.cost_usd or Decimal(0) for r in spent), Decimal(0)),
     )
 
 

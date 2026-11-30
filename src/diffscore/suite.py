@@ -30,6 +30,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from diffscore import judge as _judge
 from diffscore.graders import REGISTRY, GraderConfigError, build
 from diffscore.llm import Message
 
@@ -86,7 +87,19 @@ class GraderSpec(BaseModel):
 
     @property
     def version(self) -> str:
-        return REGISTRY[self.name].version
+        """Registry version; for the judge, plus a fingerprint of rubric and model,
+        so a grade always says which rubric produced it."""
+        base = REGISTRY[self.name].version
+        if self.name == "judge":
+            return f"{base}-{_judge.parse_config(self.arg).fingerprint()}"
+        return base
+
+    @property
+    def display_name(self) -> str:
+        """`judge:tone` for a named judge, so two judges in one suite stay apart."""
+        if self.name == "judge" and isinstance(self.arg, dict) and self.arg.get("name"):
+            return f"judge:{self.arg['name']}"
+        return self.name
 
 
 class CaseSpec(BaseModel):
@@ -105,10 +118,17 @@ class CaseSpec(BaseModel):
     def variables(self) -> dict[str, str]:
         if isinstance(self.input, str):
             return {"input": self.input}
-        return {
-            k: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
-            for k, v in self.input.items()
-        }
+        return {k: _as_text(v) for k, v in self.input.items()}
+
+
+def _as_text(value: Any) -> str:
+    """A template value as text. A list of strings (e.g. retrieved chunks) is
+    joined with blank lines, the way a RAG pipeline concatenates them."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return "\n\n".join(value)
+    return json.dumps(value, ensure_ascii=False)
 
 
 class SuiteFile(BaseModel):
@@ -155,6 +175,13 @@ class SuiteFile(BaseModel):
         """Suite-level graders first, then the case's own."""
         return [*self.graders, *case.graders]
 
+    def all_graders(self) -> list[GraderSpec]:
+        """Every distinct grader in the suite, by display name, in first-seen order."""
+        seen: dict[str, GraderSpec] = {}
+        for g in [*self.graders, *(g for c in self.cases for g in c.graders)]:
+            seen.setdefault(g.display_name, g)
+        return list(seen.values())
+
     def messages_for(self, case: CaseSpec) -> list[Message]:
         values = case.variables()
         return [
@@ -194,6 +221,17 @@ def load_suite(path: str | Path) -> LoadedSuite:
 
     if not isinstance(raw, dict):
         raise SuiteError(path, ["top level must be a mapping with `name`, `prompt` and `cases`"])
+
+    # `x-` keys are free space for YAML anchors (shared documents, rubrics) that
+    # cases reference with `*name`, as in docker-compose. They are not suite fields.
+    raw = {k: v for k, v in raw.items() if not str(k).startswith("x-")}
+
+    try:
+        _inline_judge_context(raw, path.parent)
+    except OSError as exc:
+        raise SuiteError(
+            path, [f"judge context_file: {exc.strerror or exc}: {exc.filename}"]
+        ) from exc
 
     if "prompt_file" in raw:
         if "prompt" in raw:
@@ -243,3 +281,14 @@ def _path(loc: list[Any]) -> str:
         else:
             out += f".{part}" if out else str(part)
     return out
+
+
+def _inline_judge_context(raw: dict[str, Any], base: Path) -> None:
+    """Replace `judge: {context_file: x}` with the file's text, relative to the suite."""
+    lists = [raw.get("graders")]
+    lists += [c.get("graders") for c in raw.get("cases") or [] if isinstance(c, dict)]
+    for graders in lists:
+        for item in graders if isinstance(graders, list) else []:
+            cfg = item.get("judge") if isinstance(item, dict) else None
+            if isinstance(cfg, dict) and "context_file" in cfg:
+                cfg["context"] = (base / str(cfg.pop("context_file"))).read_text(encoding="utf-8")

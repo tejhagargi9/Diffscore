@@ -126,6 +126,9 @@ class Run(_Timestamped, Base):
     params: Mapped[dict[str, Any]] = mapped_column(default=dict)
     status: Mapped[str] = mapped_column(String(20), default="pending")
     error: Mapped[str | None] = mapped_column(Text)  # why a run stopped early
+    # Everything this run paid for: answers and judge calls, cache hits excluded.
+    tokens_spent: Mapped[int | None] = mapped_column(Integer)
+    cost_spent: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     suite: Mapped[Suite] = relationship(back_populates="runs", foreign_keys=[suite_id])

@@ -7,10 +7,11 @@
 
 [diffscore.space](https://diffscore.space) · Python 3.12 · FastAPI · Next.js 15
 
-> **Status: pre-alpha.** Phases 0–3 are in: the landing page, a CLI that runs
-> a suite with cached model calls and deterministic graders, and a diff that
-> reports a verdict with a p-value and gates CI. The calibrated LLM judge
-> (Phase 4) is next — see the [roadmap](docs/diffscore-roadmap.md).
+> **Status: pre-alpha.** Phases 0–4 are built: the landing page, a CLI that
+> runs a suite with cached model calls, a diff with a p-value that gates CI,
+> and an LLM judge with calibration tooling. The judge's kappa is not
+> published yet: it needs a hand-labelled gold set first. See the
+> [roadmap](docs/diffscore-roadmap.md).
 
 ---
 
@@ -152,6 +153,55 @@ uv run diffscore run suite.yaml --baseline previous   # diff vs the last run ins
 
 `diffscore run` and `diffscore diff` exit **1 only on a statistically
 significant regression**, so they can gate a pull request.
+
+### Grading what string checks can't: the judge
+
+For faithfulness, helpfulness or tone, add an LLM judge with a rubric. It
+grades each answer against every criterion and must quote the answer as
+evidence. It sees the customer's input, the answer and your reference
+material, **never the prompt under test or which model wrote the answer**.
+
+```yaml
+graders:
+  - judge:
+      context_file: reference/policy.md   # ground truth the judge may consult
+      rubric:
+        - name: accurate
+          description: Every fact agrees with the reference policy.
+        - name: tone
+          description: Polite and calm; acknowledges an upset customer.
+```
+
+The judge runs on `JUDGE_MODEL` (default `gemini/gemini-3.1-flash-lite`, which fits
+Gemini's free tier; a stronger judge is better) and refuses
+to grade answers from its own model. A judge that can't produce a verdict
+marks the case as an error, not a failure, so it never shows up as a regression.
+
+### Can I trust the judge?
+
+Not until you've measured it. Label some outputs yourself, then compare:
+
+```bash
+uv run diffscore label 15          # pass/fail in the terminal; the judge's verdict stays hidden
+uv run diffscore calibrate examples/support.yaml
+```
+
+```
+judge (version 1-<rubric hash>, judged by <judge model>)
+ kappa <κ>  trustworthy | below 0.6: rewrite the rubric   (raw agreement <%>)
+bias checks
+  verbosity        r = <r> (score vs length, flag > 0.3)
+  self-preference  judge <model> vs outputs from <models>
+  position         <k>/<n> pairwise verdicts survive swapping the order
+  variance         <k>/<n> verdicts flipped across 3 repeats
+  evidence         <k>/<n> quotes found verbatim in the output
+```
+
+**Cohen's kappa below 0.6 means the judge is close to guessing**: rewrite the rubric and calibrate
+again. Calibration re-judges your labelled outputs with the rubric as the file
+defines it now, so that loop never regenerates an answer. Labels belong to
+outputs, not runs, so a label made once covers every later run that reuses
+that answer. Around 50–100 labels make kappa stable.
 
 ### In CI
 
