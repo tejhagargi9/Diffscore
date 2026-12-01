@@ -1,16 +1,16 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="web/public/logo/lockup-dark@2x.png">
-  <img src="web/public/logo/lockup-light@2x.png" alt="Diffscore" width="280">
-</picture>
+<p>
+  <img src="https://raw.githubusercontent.com/tejhagargi9/Diffscore/main/web/public/logo/lockup-light@2x.png" alt="Diffscore" width="280">
+</p>
 
 **Pre-deploy regression tests for LLM prompts, with scoring you can verify.**
 
 [diffscore.space](https://diffscore.space) · Python 3.12 · FastAPI · Next.js 15
 
-> **Status: pre-alpha.** Phases 0–3 are in: the landing page, a CLI that runs
-> a suite with cached model calls and deterministic graders, and a diff that
-> reports a verdict with a p-value and gates CI. The calibrated LLM judge
-> (Phase 4) is next — see the [roadmap](docs/diffscore-roadmap.md).
+> **Status: pre-alpha.** Phases 0–5 are built: the landing page, a CLI that
+> runs a suite with cached model calls, a diff with a p-value that gates CI,
+> an LLM judge with calibration tooling, and an HTTP API, queue worker and web
+> screens. Not deployed yet, and the judge's kappa is not published: it needs a
+> hand-labelled gold set first. See the [roadmap](https://github.com/tejhagargi9/Diffscore/blob/main/docs/diffscore-roadmap.md).
 
 ---
 
@@ -33,6 +33,39 @@ product works.
 
 **Not in v1:** no prompt playground, no production request tracing, no
 fine-tuning, no team accounts.
+
+## Quick start
+
+Python 3.12 or newer, and an API key for any model provider (Gemini has a free tier).
+
+```bash
+pip install diffscore
+diffscore init                     # writes evals/example.yaml, its prompt, and a .env
+# put your key in .env, e.g. GEMINI_API_KEY=...
+diffscore run evals/example.yaml   # the first run becomes the baseline
+```
+
+Now edit `evals/prompts/example.md` the way you'd really change a prompt, and run
+it again. Diffscore re-asks only what changed (everything else comes from its
+cache) and tells you whether the change made things better, worse, or made no
+real difference:
+
+```bash
+diffscore run evals/example.yaml
+diffscore show <run-id> --failed --outputs   # what failed, with the model's answers
+diffscore runs                               # history
+```
+
+No database to set up: results and the response cache live in
+`.diffscore/diffscore.db` beside your project. Add `.diffscore/` and `.env` to
+your `.gitignore`. `--rpm 14` (or `MODEL_RPM=14`) keeps under Gemini's free-tier
+limit of 15 requests a minute, and `--model` swaps in any
+[LiteLLM model](https://docs.litellm.ai/docs/providers).
+
+A suite is a YAML file: a prompt, a model, and cases with graders.
+`diffscore validate <file>` checks one without running it. Graders:
+`equals`, `contains`, `not_contains`, `regex`, `json_schema`, `max_latency_ms`,
+`max_cost`, and `judge` (an LLM with a rubric; see below).
 
 ## How it's put together
 
@@ -99,31 +132,14 @@ Phase 4 is the one that matters.
 
 ## Docs
 
-- [`docs/diffscore-build-spec.md`](docs/diffscore-build-spec.md) — what and why:
+- [`docs/diffscore-build-spec.md`](https://github.com/tejhagargi9/Diffscore/blob/main/docs/diffscore-build-spec.md) — what and why:
   architecture, data model, the judge layer, stack, costs, traps.
-- [`docs/diffscore-roadmap.md`](docs/diffscore-roadmap.md) — in what order, with
+- [`docs/diffscore-roadmap.md`](https://github.com/tejhagargi9/Diffscore/blob/main/docs/diffscore-roadmap.md) — in what order, with
   a gate at the end of each phase.
-- [`brand/README.md`](brand/README.md) — brand kit: palette, typeface, what to
+- [`brand/README.md`](https://github.com/tejhagargi9/Diffscore/blob/main/brand/README.md) — brand kit: palette, typeface, what to
   use where, and the rules worth keeping.
 
-## Getting started
-
-Needs Python 3.12+, [uv](https://docs.astral.sh/uv/) and Docker.
-
-```bash
-cp .env.example .env            # then add at least one provider key, e.g. GEMINI_API_KEY
-docker compose up -d            # postgres 16 + redis 7
-uv sync
-uv run diffscore migrate        # create the schema
-uv run diffscore smoke          # one model call through LiteLLM
-
-uv run diffscore run examples/support.yaml --rpm 14   # 50 cases; rerun it and it's free
-uv run diffscore runs                                 # recent runs
-uv run diffscore show <run-id> --failed --outputs     # what failed and why
-```
-
-`--rpm 14` (or `MODEL_RPM=14` in `.env`) keeps under Gemini's free-tier limit
-of 15 requests a minute. `--model` swaps in any LiteLLM model string.
+## Using it
 
 ### Did my change make it better or worse?
 
@@ -153,6 +169,78 @@ uv run diffscore run suite.yaml --baseline previous   # diff vs the last run ins
 `diffscore run` and `diffscore diff` exit **1 only on a statistically
 significant regression**, so they can gate a pull request.
 
+### Grading what string checks can't: the judge
+
+For faithfulness, helpfulness or tone, add an LLM judge with a rubric. It
+grades each answer against every criterion and must quote the answer as
+evidence. It sees the customer's input, the answer and your reference
+material, **never the prompt under test or which model wrote the answer**.
+
+```yaml
+graders:
+  - judge:
+      context_file: reference/policy.md   # ground truth the judge may consult
+      rubric:
+        - name: accurate
+          description: Every fact agrees with the reference policy.
+        - name: tone
+          description: Polite and calm; acknowledges an upset customer.
+```
+
+The judge runs on `JUDGE_MODEL` (default `gemini/gemini-3.1-flash-lite`, which fits
+Gemini's free tier; a stronger judge is better) and refuses
+to grade answers from its own model. A judge that can't produce a verdict
+marks the case as an error, not a failure, so it never shows up as a regression.
+
+### Can I trust the judge?
+
+Not until you've measured it. Label some outputs yourself, then compare:
+
+```bash
+uv run diffscore label 15          # pass/fail in the terminal; the judge's verdict stays hidden
+uv run diffscore calibrate examples/support.yaml
+uv run diffscore calibrate examples/support.yaml --disagreements   # which answers you and the judge disagree on
+```
+
+```
+judge (version 1-<rubric hash>, judged by <judge model>)
+ kappa <κ>  trustworthy | below 0.6: rewrite the rubric   (raw agreement <%>)
+bias checks
+  verbosity        r = <r> (score vs length, flag > 0.3)
+  self-preference  judge <model> vs outputs from <models>
+  position         <k>/<n> pairwise verdicts survive swapping the order
+  variance         <k>/<n> verdicts flipped across 3 repeats
+  evidence         <k>/<n> quotes found verbatim in the output
+```
+
+**Cohen's kappa below 0.6 means the judge is close to guessing**: rewrite the rubric and calibrate
+again. Calibration re-judges your labelled outputs with the rubric as the file
+defines it now, so that loop never regenerates an answer. Labels belong to
+outputs, not runs, so a label made once covers every later run that reuses
+that answer. Around 50–100 labels make kappa stable.
+
+### The web app
+
+Everything the CLI does is also an HTTP API, and the site has screens for it:
+a runs list with live progress, a run page with every case, the judge's
+evidence and its trust status, and a diff page that leads with the verdict.
+
+```bash
+docker compose --profile app up -d     # + API on :8000 and the queue worker
+cd web && npm install && npm run dev   # http://localhost:3000/runs
+```
+
+A run started from the web is queued as **one job per case**, so a crashed
+worker resumes where it stopped and the progress bar is real. Without the
+`API_KEY`, visitors can read public projects, run a sample suite, or run their
+own suite with **their own provider key**. That key is encrypted with
+`FERNET_KEY`, used for that run only and wiped when it finishes. Visitor runs
+are rate limited per IP, capped at `MAX_CASES_ANONYMOUS` cases and limited to
+safe model params. Owner keys for a project are stored encrypted and never
+returned. Everything key-shaped is scrubbed from logs and Sentry events.
+
+API docs are served at `http://localhost:8000/docs`.
+
 ### In CI
 
 Run the suite on the base branch's prompt, then on the pull request's, and
@@ -168,14 +256,7 @@ on:
 jobs:
   diffscore:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env: { POSTGRES_USER: ds, POSTGRES_PASSWORD: ds, POSTGRES_DB: ds }
-        ports: ["5432:5432"]
-        options: --health-cmd "pg_isready -U ds" --health-interval 5s --health-retries 10
     env:
-      DATABASE_URL: postgresql+psycopg://ds:ds@localhost:5432/ds
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       MODEL_RPM: "14"
     steps:
@@ -183,9 +264,7 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      # Until it is on PyPI:
-      - run: pip install "git+https://github.com/tejhagargi9/Diffscore@main"
-      - run: diffscore migrate
+      - run: pip install diffscore
       - name: Baseline = the base branch's prompt
         run: |
           git worktree add /tmp/base "origin/${{ github.base_ref }}"
@@ -194,28 +273,30 @@ jobs:
         run: diffscore run evals/support.yaml --baseline previous
 ```
 
-The CI database starts empty, so both runs make real model calls.
+The runner's SQLite file starts empty, so both runs make real model calls;
+cache `.diffscore/` between jobs with `actions/cache` to make repeats free.
 
-A suite is a YAML file: a prompt, a model, and cases with graders.
-[`examples/support.yaml`](examples/support.yaml) shows every option;
-`diffscore validate <file>` checks one without running it. Graders available
-now: `equals`, `contains`, `not_contains`, `regex`, `json_schema`,
-`max_latency_ms`, `max_cost`.
+## Developing Diffscore
 
-Development checks:
+Needs [uv](https://docs.astral.sh/uv/) and Docker.
 
 ```bash
+uv sync --all-extras
 uv run pytest && uv run ruff check . && uv run mypy
+docker compose --profile app up -d     # Postgres, Redis, the API and the worker
 uv run alembic revision --autogenerate -m "..."   # after changing a model
 ```
 
-The landing page lives in [`web/`](web/README.md).
+The CLI defaults to SQLite; set `DATABASE_URL` to use Postgres (`pip install
+"diffscore[postgres]"`). The API and worker need `pip install "diffscore[server]"`.
+Example suites live in [`examples/`](https://github.com/tejhagargi9/Diffscore/blob/main/examples), and the website in
+[`web/`](https://github.com/tejhagargi9/Diffscore/blob/main/web/README.md).
 
 ## License
 
-[MIT](LICENSE). Use it, fork it, ship it in a closed product — no conditions
+[MIT](https://github.com/tejhagargi9/Diffscore/blob/main/LICENSE). Use it, fork it, ship it in a closed product — no conditions
 beyond keeping the copyright notice.
 
 The name and the brand assets are not covered by that licence; see
-[TRADEMARK.md](TRADEMARK.md). Short version: use the mark to refer to this
+[TRADEMARK.md](https://github.com/tejhagargi9/Diffscore/blob/main/TRADEMARK.md). Short version: use the mark to refer to this
 project freely, give a fork its own name.

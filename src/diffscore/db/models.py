@@ -126,6 +126,14 @@ class Run(_Timestamped, Base):
     params: Mapped[dict[str, Any]] = mapped_column(default=dict)
     status: Mapped[str] = mapped_column(String(20), default="pending")
     error: Mapped[str | None] = mapped_column(Text)  # why a run stopped early
+    # The case ids in this run, in order: the suite as it was when the run started.
+    case_keys: Mapped[list[Any]] = mapped_column(default=list)
+    # A visitor's own provider keys for this run only (Fernet ciphertext); wiped
+    # when the run finishes. Never returned by the API.
+    provider_keys_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # Everything this run paid for: answers and judge calls, cache hits excluded.
+    tokens_spent: Mapped[int | None] = mapped_column(Integer)
+    cost_spent: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     suite: Mapped[Suite] = relationship(back_populates="runs", foreign_keys=[suite_id])
@@ -218,3 +226,32 @@ class Cache(_Timestamped, Base):
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
     hit_count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class JudgeCalibration(_Timestamped, Base):
+    """One `diffscore calibrate` result: how far a judge agreed with your labels.
+
+    Kept so every screen can show a judge's kappa beside its verdicts, and so
+    you can see kappa move as the rubric is rewritten (grader_version).
+    """
+
+    __tablename__ = "judge_calibration"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    suite_id: Mapped[int] = mapped_column(ForeignKey("suite.id", ondelete="CASCADE"), index=True)
+    grader_name: Mapped[str] = mapped_column(String(100))
+    grader_version: Mapped[str] = mapped_column(String(50))
+    judge_model: Mapped[str] = mapped_column(String(200))
+    labels: Mapped[int] = mapped_column(Integer)
+    kappa: Mapped[float | None] = mapped_column(Float)
+    agreement: Mapped[float] = mapped_column(Float)
+    judge_pass_human_fail: Mapped[int] = mapped_column(Integer)
+    judge_fail_human_pass: Mapped[int] = mapped_column(Integer)
+    verbosity_r: Mapped[float | None] = mapped_column(Float)
+    self_preference_ok: Mapped[bool] = mapped_column()
+    position_pairs: Mapped[int | None] = mapped_column(Integer)
+    position_consistent: Mapped[int | None] = mapped_column(Integer)
+    variance_cases: Mapped[int | None] = mapped_column(Integer)
+    variance_flipped: Mapped[int | None] = mapped_column(Integer)
+    evidence_found: Mapped[int] = mapped_column(Integer)
+    evidence_total: Mapped[int] = mapped_column(Integer)

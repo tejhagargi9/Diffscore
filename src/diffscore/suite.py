@@ -30,6 +30,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from diffscore import judge as _judge
 from diffscore.graders import REGISTRY, GraderConfigError, build
 from diffscore.llm import Message
 
@@ -86,7 +87,19 @@ class GraderSpec(BaseModel):
 
     @property
     def version(self) -> str:
-        return REGISTRY[self.name].version
+        """Registry version; for the judge, plus a fingerprint of rubric and model,
+        so a grade always says which rubric produced it."""
+        base = REGISTRY[self.name].version
+        if self.name == "judge":
+            return f"{base}-{_judge.parse_config(self.arg).fingerprint()}"
+        return base
+
+    @property
+    def display_name(self) -> str:
+        """`judge:tone` for a named judge, so two judges in one suite stay apart."""
+        if self.name == "judge" and isinstance(self.arg, dict) and self.arg.get("name"):
+            return f"judge:{self.arg['name']}"
+        return self.name
 
 
 class CaseSpec(BaseModel):
@@ -105,10 +118,17 @@ class CaseSpec(BaseModel):
     def variables(self) -> dict[str, str]:
         if isinstance(self.input, str):
             return {"input": self.input}
-        return {
-            k: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
-            for k, v in self.input.items()
-        }
+        return {k: _as_text(v) for k, v in self.input.items()}
+
+
+def _as_text(value: Any) -> str:
+    """A template value as text. A list of strings (e.g. retrieved chunks) is
+    joined with blank lines, the way a RAG pipeline concatenates them."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return "\n\n".join(value)
+    return json.dumps(value, ensure_ascii=False)
 
 
 class SuiteFile(BaseModel):
@@ -155,6 +175,13 @@ class SuiteFile(BaseModel):
         """Suite-level graders first, then the case's own."""
         return [*self.graders, *case.graders]
 
+    def all_graders(self) -> list[GraderSpec]:
+        """Every distinct grader in the suite, by display name, in first-seen order."""
+        seen: dict[str, GraderSpec] = {}
+        for g in [*self.graders, *(g for c in self.cases for g in c.graders)]:
+            seen.setdefault(g.display_name, g)
+        return list(seen.values())
+
     def messages_for(self, case: CaseSpec) -> list[Message]:
         values = case.variables()
         return [
@@ -178,38 +205,88 @@ class LoadedSuite:
 
 
 def load_suite(path: str | Path) -> LoadedSuite:
+    """Load a suite file from disk. `prompt_file` and `context_file` resolve beside it."""
     path = Path(path)
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise SuiteError(path, [f"cannot read file: {exc.strerror or exc}"]) from exc
+    return LoadedSuite(spec=_build(text, path, base=path.parent), path=path)
 
+
+def load_suite_text(text: str, source: str = "suite") -> SuiteFile:
+    """Load a suite sent as text (e.g. over the API).
+
+    File references are refused: a submitted suite must never be able to read
+    files on the server, so the prompt and any judge context must be inline.
+    """
+    return _build(text, source, base=None)
+
+
+def _build(text: str, label: str | Path, base: Path | None) -> SuiteFile:
     try:
         raw = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         mark = getattr(exc, "problem_mark", None)
         where = f"line {mark.line + 1}, column {mark.column + 1}: " if mark else ""
         problem = getattr(exc, "problem", None) or str(exc)
-        raise SuiteError(path, [f"invalid YAML at {where}{problem}"]) from exc
+        raise SuiteError(label, [f"invalid YAML at {where}{problem}"]) from exc
 
     if not isinstance(raw, dict):
-        raise SuiteError(path, ["top level must be a mapping with `name`, `prompt` and `cases`"])
+        raise SuiteError(label, ["top level must be a mapping with `name`, `prompt` and `cases`"])
 
-    if "prompt_file" in raw:
-        if "prompt" in raw:
-            raise SuiteError(path, ["set either `prompt` or `prompt_file`, not both"])
-        prompt_path = path.parent / str(raw.pop("prompt_file"))
+    # `x-` keys are free space for YAML anchors (shared documents, rubrics) that
+    # cases reference with `*name`, as in docker-compose. They are not suite fields.
+    raw = {k: v for k, v in raw.items() if not str(k).startswith("x-")}
+
+    if base is None:
+        if "prompt_file" in raw or _has_context_file(raw):
+            raise SuiteError(
+                label,
+                [
+                    "file references (prompt_file, context_file) aren't allowed here; "
+                    "put the prompt and any judge context inline"
+                ],
+            )
+    else:
         try:
-            raw["prompt"] = prompt_path.read_text(encoding="utf-8")
+            _inline_judge_context(raw, base)
         except OSError as exc:
             raise SuiteError(
-                path, [f"prompt_file: cannot read {prompt_path}: {exc.strerror or exc}"]
+                label, [f"judge context_file: {exc.strerror or exc}: {exc.filename}"]
             ) from exc
 
+        if "prompt_file" in raw:
+            if "prompt" in raw:
+                raise SuiteError(label, ["set either `prompt` or `prompt_file`, not both"])
+            prompt_path = base / str(raw.pop("prompt_file"))
+            try:
+                raw["prompt"] = prompt_path.read_text(encoding="utf-8")
+            except OSError as exc:
+                raise SuiteError(
+                    label, [f"prompt_file: cannot read {prompt_path}: {exc.strerror or exc}"]
+                ) from exc
+
     try:
-        return LoadedSuite(spec=SuiteFile.model_validate(raw), path=path)
+        return SuiteFile.model_validate(raw)
     except ValidationError as exc:
-        raise SuiteError(path, _explain(exc, raw)) from exc
+        raise SuiteError(label, _explain(exc, raw)) from exc
+
+
+def _judge_configs(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    lists = [raw.get("graders")]
+    lists += [c.get("graders") for c in raw.get("cases") or [] if isinstance(c, dict)]
+    found = []
+    for graders in lists:
+        for item in graders if isinstance(graders, list) else []:
+            cfg = item.get("judge") if isinstance(item, dict) else None
+            if isinstance(cfg, dict):
+                found.append(cfg)
+    return found
+
+
+def _has_context_file(raw: dict[str, Any]) -> bool:
+    return any("context_file" in cfg for cfg in _judge_configs(raw))
 
 
 def _explain(exc: ValidationError, raw: dict[str, Any]) -> list[str]:
@@ -243,3 +320,10 @@ def _path(loc: list[Any]) -> str:
         else:
             out += f".{part}" if out else str(part)
     return out
+
+
+def _inline_judge_context(raw: dict[str, Any], base: Path) -> None:
+    """Replace `judge: {context_file: x}` with the file's text, relative to the suite."""
+    for cfg in _judge_configs(raw):
+        if "context_file" in cfg:
+            cfg["context"] = (base / str(cfg.pop("context_file"))).read_text(encoding="utf-8")

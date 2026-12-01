@@ -1,8 +1,25 @@
-# Local development: Postgres and Redis only.
-# The api and worker services join this file in Phase 5, once they exist.
+# Local development.
 #
-#   docker compose up -d
-#   uv run alembic upgrade head
+#   docker compose up -d                  # postgres + redis (enough for the CLI)
+#   docker compose --profile app up -d    # + the API on :8000 and the queue worker
+#
+# The worker runs here rather than on Windows directly: RQ needs fork().
+
+x-app: &app
+  build: .
+  profiles: [app]
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DATABASE_URL: postgresql+psycopg://diffscore:diffscore@postgres:5432/diffscore
+    REDIS_URL: redis://redis:6379/0
+    SAMPLES_DIR: /app/examples
+    QUEUE_SYNC: "false"
+  depends_on:
+    postgres: {condition: service_healthy}
+    redis: {condition: service_healthy}
+  restart: unless-stopped
 
 services:
   postgres:
@@ -30,6 +47,16 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  api:
+    <<: *app
+    command: sh -c "diffscore migrate && uvicorn diffscore.api:app --host 0.0.0.0 --port 8000"
+    ports:
+      - "8000:8000"
+
+  worker:
+    <<: *app
+    command: rq worker diffscore --url redis://redis:6379/0 --with-scheduler
 
 volumes:
   pgdata:

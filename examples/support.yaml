@@ -16,6 +16,24 @@ params:                       # passed to the model as-is; unsupported ones fail
 graders:                      # applied to every case
   - not_contains: ["**", "##", "As an AI"]   # plain text, no markdown, no AI disclaimers
   - max_latency_ms: 20000
+  # The LLM judge, for what string checks can't express. It sees the customer's
+  # message, the answer and the policy below, never the prompt under test.
+  # Trust it only after `diffscore calibrate` reports kappa >= 0.6.
+  - judge:
+      context_file: reference/larkspur-policy.md
+      rubric:
+        - name: accurate
+          description: >-
+            Every fact in the answer (numbers, time frames, prices, rules) agrees with the
+            reference policy. Saying the information isn't available is acceptable;
+            inventing or contradicting policy is not.
+        - name: helpful
+          description: >-
+            The answer addresses what the customer actually asked, or, when the policy does
+            not cover it, points them to help@larkspur.example.
+        - name: tone
+          description: >-
+            Polite and calm. If the customer is upset, the answer acknowledges it.
 
 cases:
   # ---------------------------------------------------------------- returns

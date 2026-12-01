@@ -32,7 +32,7 @@ def _seed(s: Session) -> Result:
     return result
 
 
-def test_all_nine_tables_exist() -> None:
+def test_all_tables_exist() -> None:
     assert set(Base.metadata.tables) == {
         "project",
         "prompt_version",
@@ -43,6 +43,7 @@ def test_all_nine_tables_exist() -> None:
         "grade",
         "human_label",
         "cache",
+        "judge_calibration",
     }
 
 

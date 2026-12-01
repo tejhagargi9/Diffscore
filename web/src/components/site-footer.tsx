@@ -31,7 +31,7 @@ const COLUMNS = [
   },
 ];
 
-export function SiteFooter() {
+export function SiteFooter({ variant = "site" }: { variant?: "site" | "app" }) {
   return (
     <footer className="border-t border-border bg-canvas py-14">
       <Shell>
@@ -79,9 +79,11 @@ export function SiteFooter() {
           <p className="text-xs text-subtle-foreground">
             © {new Date().getFullYear()} Tej Hagargi. MIT licensed.
           </p>
-          <p className="text-xs text-subtle-foreground">
-            Figures on this page are sample data until the judge is calibrated.
-          </p>
+          {variant === "site" ? (
+            <p className="text-xs text-subtle-foreground">
+              Figures on this page are sample data until the judge is calibrated.
+            </p>
+          ) : null}
         </div>
       </Shell>
     </footer>

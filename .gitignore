@@ -28,6 +28,7 @@ out/
 Thumbs.db
 
 # Local data
+.diffscore/
 *.db
 *.sqlite3
 
