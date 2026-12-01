@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from diffscore.db import Cache, Case, Grade, Project, PromptVersion, Result, Run, Suite
@@ -115,6 +115,22 @@ def _sync_cases(session: Session, suite: Suite, spec: SuiteFile) -> dict[str, Ca
     return rows
 
 
+def _store_cache(session: Session, **values: Any) -> None:
+    """Insert a cache row, tolerating a concurrent worker that stored it first."""
+    dialect = session.get_bind().dialect.name
+    if dialect == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+        session.execute(pg_insert(Cache).values(**values).on_conflict_do_nothing())
+    elif dialect == "sqlite":
+        from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+        session.execute(sqlite_insert(Cache).values(**values).on_conflict_do_nothing())
+    else:  # pragma: no cover
+        session.add(Cache(**values))
+    session.flush()
+
+
 def cached_ask(
     session: Session,
     fn: CompleteFn,
@@ -147,18 +163,16 @@ def cached_ask(
         if on_call:
             on_call()
         done = fn(model, messages, {k: v for k, v in params.items() if not k.startswith("_")})
-        session.add(
-            Cache(
-                key=key,
-                model=model,
-                output=done.text,
-                input_tokens=done.input_tokens,
-                output_tokens=done.output_tokens,
-                latency_ms=done.latency_ms,
-                cost_usd=None if done.cost_usd is None else Decimal(str(done.cost_usd)),
-            )
+        _store_cache(
+            session,
+            key=key,
+            model=model,
+            output=done.text,
+            input_tokens=done.input_tokens,
+            output_tokens=done.output_tokens,
+            latency_ms=done.latency_ms,
+            cost_usd=None if done.cost_usd is None else Decimal(str(done.cost_usd)),
         )
-        session.flush()
         if on_spend:
             on_spend(done)
         return done
@@ -173,15 +187,12 @@ def check_judges(spec: SuiteFile, candidate_model: str) -> None:
             check_not_self_judging(parse_config(g.arg), candidate_model)
 
 
-def run_suite(
-    session: Session,
-    spec: SuiteFile,
-    complete_fn: CompleteFn,
-    *,
-    model: str,
-    max_tokens_per_run: int,
-    on_case: ProgressFn | None = None,
-) -> RunSummary:
+def prepare_run(session: Session, spec: SuiteFile, *, model: str) -> Run:
+    """Record the suite, prompt version and cases, and open a run. Executes nothing.
+
+    Everything a case needs later is stored here, so a worker can execute any
+    case from the database alone, without the suite file.
+    """
     check_judges(spec, model)  # raises GraderConfigError before anything is written
 
     project = _get_or_create(session, Project, {"default_model": model}, name=spec.project)
@@ -193,12 +204,85 @@ def run_suite(
         content_hash=prompt_hash(spec),
     )
     suite = _get_or_create(session, Suite, {}, project_id=project.id, name=spec.name)
-    case_rows = _sync_cases(session, suite, spec)
+    _sync_cases(session, suite, spec)
 
     run = Run(suite=suite, prompt_version=version, model=model, params=spec.params)
     run.status = "running"
+    run.case_keys = [c.id for c in spec.cases]
+    run.tokens_spent = 0
+    run.cost_spent = Decimal(0)
     session.add(run)
     session.commit()
+    return run
+
+
+def spec_for_run(session: Session, run: Run) -> SuiteFile:
+    """Rebuild the suite exactly as it was when the run was prepared."""
+    cases = {
+        c.key: c
+        for c in session.scalars(
+            select(Case).where(Case.suite_id == run.suite_id, Case.key.in_(run.case_keys))
+        )
+    }
+    version = run.prompt_version
+    return SuiteFile.model_validate(
+        {
+            "name": run.suite.name,
+            "project": run.suite.project.name,
+            "model": run.model,
+            "prompt": version.template,
+            "user_template": version.params.get("user_template", "{{input}}"),
+            "params": run.params,
+            "cases": [
+                {
+                    "id": key,
+                    "input": _stored_input(cases[key].input),
+                    "expect": cases[key].reference_output,
+                    "graders": cases[key].graders,
+                }
+                for key in run.case_keys
+            ],
+        }
+    )
+
+
+def _stored_input(data: dict[str, Any]) -> str | dict[str, Any]:
+    if set(data) == {"input"} and isinstance(data["input"], str):
+        return data["input"]
+    return data
+
+
+def finalize_run(session: Session, run: Run, stopped_reason: str | None = None) -> None:
+    """Close a run. A run with skipped cases (budget) is marked failed."""
+    if stopped_reason is None:
+        skipped = session.scalar(
+            select(func.count())
+            .select_from(Result)
+            .where(Result.run_id == run.id, Result.error.like(f"{SKIPPED}%"))
+        )
+        if skipped:
+            stopped_reason = f"{skipped} case(s) skipped: token budget reached"
+    run.status = "failed" if stopped_reason else "completed"
+    run.error = stopped_reason
+    run.finished_at = datetime.now(UTC)
+    session.commit()
+
+
+SKIPPED = "skipped: "
+
+
+def run_suite(
+    session: Session,
+    spec: SuiteFile,
+    complete_fn: CompleteFn,
+    *,
+    model: str,
+    max_tokens_per_run: int,
+    on_case: ProgressFn | None = None,
+) -> RunSummary:
+    """Run every case in this process, in order. The CLI path; the API uses jobs."""
+    run = prepare_run(session, spec, model=model)
+    case_rows = {c.key: c for c in run.suite.cases}
 
     summary = RunSummary(run_id=run.id, status=run.status, total=len(spec.cases))
 
@@ -213,15 +297,16 @@ def run_suite(
     deps = GraderDeps(ask=ask, candidate_model=model)
 
     consecutive_errors = 0
+    stopped: str | None = None
     for cs in spec.cases:
         if summary.tokens_spent >= max_tokens_per_run:
-            summary.stopped_reason = (
+            stopped = (
                 f"token budget reached ({summary.tokens_spent:,} of "
                 f"MAX_TOKENS_PER_RUN={max_tokens_per_run:,}); "
                 f"{summary.total - len(summary.cases)} case(s) not run"
             )
             break
-        outcome = _run_case(session, spec, cs, case_rows[cs.id], run, ask, deps, summary)
+        outcome = run_case(session, spec, cs, case_rows[cs.id], run, ask, deps, summary)
         summary.cases.append(outcome)
         summary.outcomes[outcome.outcome] += 1
         if on_case:
@@ -229,24 +314,22 @@ def run_suite(
 
         consecutive_errors = consecutive_errors + 1 if outcome.outcome == "error" else 0
         if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
-            summary.stopped_reason = (
+            stopped = (
                 f"{consecutive_errors} cases in a row errored, so the problem is "
                 f"probably not the cases ({outcome.failures[0]}); "
                 f"{summary.total - len(summary.cases)} case(s) not run"
             )
             break
 
-    run.status = "failed" if summary.stopped_reason else "completed"
-    run.error = summary.stopped_reason
     run.tokens_spent = summary.tokens_spent
     run.cost_spent = summary.cost_spent
-    run.finished_at = datetime.now(UTC)
-    session.commit()
+    finalize_run(session, run, stopped)
+    summary.stopped_reason = stopped
     summary.status = run.status
     return summary
 
 
-def _run_case(
+def run_case(
     session: Session,
     spec: SuiteFile,
     cs: CaseSpec,

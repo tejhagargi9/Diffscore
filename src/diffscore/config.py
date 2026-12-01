@@ -51,9 +51,23 @@ class Settings(BaseSettings):
     max_cases_anonymous: int = 25
     model_rpm: float | None = None  # pace model calls; Gemini's free tier allows 15/min
 
+    # API and queue (Phase 5)
+    queue_sync: bool = False  # run jobs inline in the API process (dev and tests)
+    cors_origins: str = "http://localhost:3000,https://diffscore.space"
+    public_projects: str = "sample,playground"  # readable without API_KEY
+    samples_dir: str = "examples"  # curated suites anyone may run
+    anon_runs_per_hour: int = 10  # per client IP
+    trust_proxy: bool = False  # use X-Forwarded-For (behind Caddy/Fly)
+
     # Ops
     sentry_dsn: SecretStr | None = None
     public_base_url: str = "https://diffscore.space"
+
+    def public_project_set(self) -> set[str]:
+        return {p.strip() for p in self.public_projects.split(",") if p.strip()}
+
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     def export_provider_keys(self) -> None:
         """Make keys from `.env` visible to LiteLLM, which reads `os.environ`.

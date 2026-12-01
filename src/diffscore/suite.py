@@ -205,49 +205,88 @@ class LoadedSuite:
 
 
 def load_suite(path: str | Path) -> LoadedSuite:
+    """Load a suite file from disk. `prompt_file` and `context_file` resolve beside it."""
     path = Path(path)
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise SuiteError(path, [f"cannot read file: {exc.strerror or exc}"]) from exc
+    return LoadedSuite(spec=_build(text, path, base=path.parent), path=path)
 
+
+def load_suite_text(text: str, source: str = "suite") -> SuiteFile:
+    """Load a suite sent as text (e.g. over the API).
+
+    File references are refused: a submitted suite must never be able to read
+    files on the server, so the prompt and any judge context must be inline.
+    """
+    return _build(text, source, base=None)
+
+
+def _build(text: str, label: str | Path, base: Path | None) -> SuiteFile:
     try:
         raw = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         mark = getattr(exc, "problem_mark", None)
         where = f"line {mark.line + 1}, column {mark.column + 1}: " if mark else ""
         problem = getattr(exc, "problem", None) or str(exc)
-        raise SuiteError(path, [f"invalid YAML at {where}{problem}"]) from exc
+        raise SuiteError(label, [f"invalid YAML at {where}{problem}"]) from exc
 
     if not isinstance(raw, dict):
-        raise SuiteError(path, ["top level must be a mapping with `name`, `prompt` and `cases`"])
+        raise SuiteError(label, ["top level must be a mapping with `name`, `prompt` and `cases`"])
 
     # `x-` keys are free space for YAML anchors (shared documents, rubrics) that
     # cases reference with `*name`, as in docker-compose. They are not suite fields.
     raw = {k: v for k, v in raw.items() if not str(k).startswith("x-")}
 
-    try:
-        _inline_judge_context(raw, path.parent)
-    except OSError as exc:
-        raise SuiteError(
-            path, [f"judge context_file: {exc.strerror or exc}: {exc.filename}"]
-        ) from exc
-
-    if "prompt_file" in raw:
-        if "prompt" in raw:
-            raise SuiteError(path, ["set either `prompt` or `prompt_file`, not both"])
-        prompt_path = path.parent / str(raw.pop("prompt_file"))
+    if base is None:
+        if "prompt_file" in raw or _has_context_file(raw):
+            raise SuiteError(
+                label,
+                [
+                    "file references (prompt_file, context_file) aren't allowed here; "
+                    "put the prompt and any judge context inline"
+                ],
+            )
+    else:
         try:
-            raw["prompt"] = prompt_path.read_text(encoding="utf-8")
+            _inline_judge_context(raw, base)
         except OSError as exc:
             raise SuiteError(
-                path, [f"prompt_file: cannot read {prompt_path}: {exc.strerror or exc}"]
+                label, [f"judge context_file: {exc.strerror or exc}: {exc.filename}"]
             ) from exc
 
+        if "prompt_file" in raw:
+            if "prompt" in raw:
+                raise SuiteError(label, ["set either `prompt` or `prompt_file`, not both"])
+            prompt_path = base / str(raw.pop("prompt_file"))
+            try:
+                raw["prompt"] = prompt_path.read_text(encoding="utf-8")
+            except OSError as exc:
+                raise SuiteError(
+                    label, [f"prompt_file: cannot read {prompt_path}: {exc.strerror or exc}"]
+                ) from exc
+
     try:
-        return LoadedSuite(spec=SuiteFile.model_validate(raw), path=path)
+        return SuiteFile.model_validate(raw)
     except ValidationError as exc:
-        raise SuiteError(path, _explain(exc, raw)) from exc
+        raise SuiteError(label, _explain(exc, raw)) from exc
+
+
+def _judge_configs(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    lists = [raw.get("graders")]
+    lists += [c.get("graders") for c in raw.get("cases") or [] if isinstance(c, dict)]
+    found = []
+    for graders in lists:
+        for item in graders if isinstance(graders, list) else []:
+            cfg = item.get("judge") if isinstance(item, dict) else None
+            if isinstance(cfg, dict):
+                found.append(cfg)
+    return found
+
+
+def _has_context_file(raw: dict[str, Any]) -> bool:
+    return any("context_file" in cfg for cfg in _judge_configs(raw))
 
 
 def _explain(exc: ValidationError, raw: dict[str, Any]) -> list[str]:
@@ -285,10 +324,6 @@ def _path(loc: list[Any]) -> str:
 
 def _inline_judge_context(raw: dict[str, Any], base: Path) -> None:
     """Replace `judge: {context_file: x}` with the file's text, relative to the suite."""
-    lists = [raw.get("graders")]
-    lists += [c.get("graders") for c in raw.get("cases") or [] if isinstance(c, dict)]
-    for graders in lists:
-        for item in graders if isinstance(graders, list) else []:
-            cfg = item.get("judge") if isinstance(item, dict) else None
-            if isinstance(cfg, dict) and "context_file" in cfg:
-                cfg["context"] = (base / str(cfg.pop("context_file"))).read_text(encoding="utf-8")
+    for cfg in _judge_configs(raw):
+        if "context_file" in cfg:
+            cfg["context"] = (base / str(cfg.pop("context_file"))).read_text(encoding="utf-8")

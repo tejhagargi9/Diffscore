@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Diffscore web
 
-## Getting Started
+The landing page (`/`) and the app screens (`/runs`, `/runs/[id]`, `/diff`), built
+with Next.js 15, Tailwind v4 and shadcn/ui. The app screens read the Diffscore API
+(`src/diffscore/api.py`) with TanStack Query and poll while a run is in flight.
 
-First, run the development server:
+## Run it
+
+The API must be running first (from the repo root):
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+docker compose --profile app up -d     # postgres, redis, API on :8000, queue worker
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Then:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm install
+npm run dev                            # http://localhost:3000, app at /runs
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Variable | Default | What it is |
+| --- | --- | --- |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Where the browser reaches the API. Set to `https://api.diffscore.space` in production. |
 
-## Learn More
+The API's `CORS_ORIGINS` must include this site's origin.
 
-To learn more about Next.js, take a look at the following resources:
+## Screens
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Route | Shows |
+| --- | --- |
+| `/runs` | Sample suites to run, each suite with its judge's trust status, recent runs with live progress |
+| `/runs/[id]` | The verdict against the baseline, tiles, the judge trust card, every case with input, output and grades (judge criteria and evidence quote) |
+| `/diff?baseline=&candidate=` | The verdict with its p-value first, then only the cases that changed |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Visitors see public projects (samples and the playground). Pasting the API's
+`API_KEY` under "Owner access" on `/runs` shows private projects too; the key is
+kept in that browser's localStorage only.
 
-## Deploy on Vercel
+## Checks
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npx tsc --noEmit && npm run lint && npm run build
+```

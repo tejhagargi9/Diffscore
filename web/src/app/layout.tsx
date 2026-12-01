@@ -101,10 +101,15 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body
-        className={`${inter.variable} ${jetbrainsMono.variable} ${spaceGrotesk.variable}`}
-      >
+    <html
+      lang="en"
+      suppressHydrationWarning
+      // The font variables must live on <html>: globals.css applies `font-sans`
+      // there, and a var() that isn't defined on the element itself makes the
+      // whole font-family invalid, which falls back to the browser's serif.
+      className={`${inter.variable} ${jetbrainsMono.variable} ${spaceGrotesk.variable}`}
+    >
+      <body>
         <ThemeProvider
           attribute="class"
           defaultTheme="system"

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Logo, Wordmark } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -15,9 +16,20 @@ const NAV = [
   { href: "#install", label: "Install" },
 ];
 
+const APP_NAV = [
+  { href: "/runs", label: "Runs" },
+  { href: "/#how", label: "How it works" },
+  { href: "/#judge", label: "The judge" },
+];
+
 export const GITHUB_URL = SITE.repo;
 
-export function SiteHeader() {
+/**
+ * `site` is the landing page (in-page anchors); `app` is the runs screens,
+ * where every link is a real route.
+ */
+export function SiteHeader({ variant = "site" }: { variant?: "site" | "app" }) {
+  const nav = variant === "app" ? APP_NAV : NAV;
   // The border starts transparent and appears on scroll, as on brainstack.
   const [scrolled, setScrolled] = useState(false);
 
@@ -40,7 +52,7 @@ export function SiteHeader() {
     >
       <Shell className="flex h-16 items-center justify-between gap-4">
         <a
-          href="#main"
+          href={variant === "app" ? "/" : "#main"}
           className="inline-flex items-center gap-2.5 rounded-md transition-opacity duration-150 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
         >
           <Logo className="size-7" dashed={false} />
@@ -48,7 +60,7 @@ export function SiteHeader() {
         </a>
 
         <nav className="hidden items-center gap-1 lg:flex" aria-label="Sections">
-          {NAV.map((item) => (
+          {nav.map((item) => (
             <a
               key={item.href}
               href={item.href}
@@ -70,8 +82,13 @@ export function SiteHeader() {
               GitHub
             </a>
           </Button>
+          {variant === "app" ? null : (
+            <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
+              <Link href="/runs">Runs</Link>
+            </Button>
+          )}
           <Button asChild size="sm">
-            <a href="#install">Get started</a>
+            <a href={variant === "app" ? "/#install" : "#install"}>Get started</a>
           </Button>
         </div>
       </Shell>

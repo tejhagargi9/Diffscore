@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from diffscore.db import Result, Run, Suite
-from diffscore.queries import with_results
+from diffscore.queries import failures_of, with_results
 from diffscore.runner import Outcome, outcome_of
 from diffscore.stats import Interval, bootstrap_mean_ci, format_p, mcnemar_test
 
@@ -166,9 +166,7 @@ def _score(result: Result) -> float | None:
 
 
 def _failures(result: Result) -> list[str]:
-    if result.error is not None:
-        return [f"model call failed: {result.error}"]
-    return [f"{g.grader_name}: {g.reason}" for g in result.grades if g.verdict == "fail"]
+    return failures_of(result)
 
 
 # ------------------------------------------------------------------ diff

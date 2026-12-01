@@ -737,6 +737,26 @@ def smoke(
 
 
 @app.command()
+def genkey() -> None:
+    """Print a new FERNET_KEY for encrypting stored provider keys."""
+    from cryptography.fernet import Fernet
+
+    console.print(Fernet.generate_key().decode())
+
+
+@app.command()
+def serve(
+    host: Annotated[str, typer.Option(help="Interface to listen on.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Port.")] = 8000,
+    reload: Annotated[bool, typer.Option("--reload", help="Restart on code changes.")] = False,
+) -> None:
+    """Run the HTTP API for the web app (the queue worker runs separately)."""
+    import uvicorn
+
+    uvicorn.run("diffscore.api:app", host=host, port=port, reload=reload)
+
+
+@app.command()
 def migrate() -> None:
     """Create or upgrade the database schema at DATABASE_URL.
 

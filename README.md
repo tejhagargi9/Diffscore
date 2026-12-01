@@ -7,11 +7,11 @@
 
 [diffscore.space](https://diffscore.space) · Python 3.12 · FastAPI · Next.js 15
 
-> **Status: pre-alpha.** Phases 0–4 are built: the landing page, a CLI that
+> **Status: pre-alpha.** Phases 0–5 are built: the landing page, a CLI that
 > runs a suite with cached model calls, a diff with a p-value that gates CI,
-> and an LLM judge with calibration tooling. The judge's kappa is not
-> published yet: it needs a hand-labelled gold set first. See the
-> [roadmap](docs/diffscore-roadmap.md).
+> an LLM judge with calibration tooling, and an HTTP API, queue worker and web
+> screens. Not deployed yet, and the judge's kappa is not published: it needs a
+> hand-labelled gold set first. See the [roadmap](docs/diffscore-roadmap.md).
 
 ---
 
@@ -203,6 +203,28 @@ again. Calibration re-judges your labelled outputs with the rubric as the file
 defines it now, so that loop never regenerates an answer. Labels belong to
 outputs, not runs, so a label made once covers every later run that reuses
 that answer. Around 50–100 labels make kappa stable.
+
+### The web app
+
+Everything the CLI does is also an HTTP API, and the site has screens for it:
+a runs list with live progress, a run page with every case, the judge's
+evidence and its trust status, and a diff page that leads with the verdict.
+
+```bash
+docker compose --profile app up -d     # + API on :8000 and the queue worker
+cd web && npm install && npm run dev   # http://localhost:3000/runs
+```
+
+A run started from the web is queued as **one job per case**, so a crashed
+worker resumes where it stopped and the progress bar is real. Without the
+`API_KEY`, visitors can read public projects, run a sample suite, or run their
+own suite with **their own provider key**. That key is encrypted with
+`FERNET_KEY`, used for that run only and wiped when it finishes. Visitor runs
+are rate limited per IP, capped at `MAX_CASES_ANONYMOUS` cases and limited to
+safe model params. Owner keys for a project are stored encrypted and never
+returned. Everything key-shaped is scrubbed from logs and Sentry events.
+
+API docs are served at `http://localhost:8000/docs`.
 
 ### In CI
 
