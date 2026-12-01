@@ -15,11 +15,11 @@ WORKDIR /app
 
 # Dependencies first, so code changes don't reinstall them.
 COPY pyproject.toml uv.lock README.md LICENSE ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN uv sync --frozen --no-dev --extra server --no-install-project
 
 COPY src ./src
 COPY examples ./examples
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev --extra server
 
 RUN useradd --create-home --uid 10001 diffscore
 USER diffscore

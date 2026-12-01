@@ -94,8 +94,10 @@ def client(
 
 
 def test_health(client: TestClient) -> None:
+    from diffscore import __version__
+
     assert client.get("/api/health").json() == {
-        "status": "ok", "version": "0.0.1", "auth": "on", "queue": "inline",
+        "status": "ok", "version": __version__, "auth": "on", "queue": "inline",
     }  # fmt: skip
 
 

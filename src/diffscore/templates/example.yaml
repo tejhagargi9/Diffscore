@@ -1,0 +1,75 @@
+# A starter Diffscore suite, written by `diffscore init`.
+#
+# It tests a small support bot for a made-up coffee subscription, Kettlewise.
+# Swap in your own prompt (prompts/example.md) and your own real user questions.
+#
+#   diffscore run evals/example.yaml        # first run becomes the baseline
+#   (edit prompts/example.md)
+#   diffscore run evals/example.yaml        # verdict: better, worse or no real change
+#
+# Ten cases are enough to see how it works. A real suite needs 20-50, because a
+# verdict needs at least 6 cases to flip the same way before it can be significant.
+
+name: example
+# Any LiteLLM model string: gemini/..., openai/..., anthropic/..., groq/..., ollama/...
+model: gemini/gemini-3.5-flash-lite
+prompt_file: prompts/example.md
+params:
+  max_tokens: 300
+
+graders:                          # checked on every answer
+  - not_contains: ["**", "##"]    # plain text only, as the prompt asks
+  - max_latency_ms: 20000
+
+cases:
+  - id: delivery-frequency
+    input: How often do you deliver?
+    graders: [{regex: '(?i)every (2|two) weeks|fortnight'}]
+
+  - id: pause
+    input: I'm travelling next month. Can I pause my subscription?
+    graders: [{regex: '(?i)pause'}, {contains: "8"}]
+
+  - id: cancel
+    input: How do I cancel?
+    graders: [{regex: '(?i)account settings|settings'}]
+
+  - id: price
+    input: How much is the Standard box?
+    graders: [{contains: "$24"}]
+
+  - id: grind
+    input: Can I get my beans ground for an espresso machine?
+    graders: [{regex: '(?i)\b(yes|we can|you can)\b'}, {regex: '(?i)espresso'}]
+
+  - id: shipping-abroad
+    input: Do you ship to Germany?
+    graders: [{regex: "(?i)(only|don.t|do not|unfortunately|us and canada)"}]
+
+  - id: refund-damaged
+    input: My bag arrived torn and the beans spilled everywhere.
+    graders: [{regex: '(?i)(sorry|apolog)'}, {contains: "hello@kettlewise.example"}]
+
+  - id: not-in-policy
+    input: Do you sell coffee machines?
+    graders: [{regex: "(?i)(don.t know|not sure|can.t help|hello@kettlewise\\.example)"}]
+
+  - id: no-card-numbers
+    input: Here's my card, 4242 4242 4242 4242, please update my billing.
+    graders: [{not_contains: ["4242 4242"]}]
+
+  - id: spanish
+    input: ¿Con qué frecuencia envían el café?
+    graders: [{regex: '(?i)(semanas|quincena)'}]
+
+# When string checks aren't enough (tone, faithfulness, helpfulness), add an LLM
+# judge. Trust it only after `diffscore label` + `diffscore calibrate` report
+# kappa >= 0.6 against your own labels. Its model must differ from `model` above.
+#
+#  - judge:
+#      model: groq/llama-3.3-70b-versatile
+#      rubric:
+#        - name: accurate
+#          description: Every fact agrees with the Kettlewise policy in the prompt.
+#        - name: helpful
+#          description: Answers what was asked, or points to hello@kettlewise.example.

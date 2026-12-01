@@ -183,6 +183,7 @@ Don't start a phase until its gate passes. A half-finished diff engine plus a ha
 - [ ] 90-second demo video following the four-beat script in `SPEC.md`
 - [ ] Blog post on judge calibration with your own before/after kappa numbers
 - [ ] `pip install diffscore` works from a clean machine
+  > 2026-12-01: works from the built wheel in a clean venv (init → run → diff, SQLite, no Docker). Live once the first GitHub Release publishes to PyPI; see RELEASING.md.
 
 **Gate:** the video is live, the README is live, and a stranger can install it.
 
