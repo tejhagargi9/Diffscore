@@ -1,11 +1,12 @@
-"""Deterministic graders and the registry they live in.
+"""Graders and the registry they live in.
 
 A grader is built once from its config (`factory(arg)`), which is where bad
 config is rejected — so a typo in a regex fails when the suite loads, not 40
 cases into a run. The built grader is a plain function `Output -> Grade`.
 
-Adding a grader is one decorated function in this file. The LLM judge joins in
-Phase 4 behind the same interface.
+Adding a grader is one decorated function. The deterministic ones live here;
+the LLM judge (`diffscore.judge`) registers itself the same way, with
+`uses_model=True` so it is handed a way to call a model.
 """
 
 from __future__ import annotations
@@ -13,11 +14,13 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
+
+from diffscore.llm import CompleteFn
 
 Verdict = Literal["pass", "fail"]
 
@@ -27,6 +30,7 @@ class Grade:
     score: float  # 0..1
     verdict: Verdict
     reason: str
+    details: dict[str, Any] = field(default_factory=dict)  # e.g. the judge's evidence
 
     @classmethod
     def of(cls, ok: bool, reason: str, score: float | None = None) -> Grade:
@@ -43,14 +47,31 @@ class Output:
     expect: str | None = None
     latency_ms: int | None = None
     cost_usd: float | None = None
+    input: str = ""  # the case's user message, for graders that judge relevance
 
 
 Grader = Callable[[Output], Grade]
-Factory = Callable[[Any], Grader]
+Factory = Callable[..., Grader]  # (arg) or, with uses_model, (arg, deps)
 
 
 class GraderConfigError(ValueError):
     """Raised by a factory when its config is unusable."""
+
+
+class GraderRuntimeError(RuntimeError):
+    """A grader could not produce a verdict (e.g. the judge model failed).
+
+    Distinct from a failing grade: the output under test is not at fault, so
+    the case is reported as an error and kept out of the significance test.
+    """
+
+
+@dataclass(frozen=True)
+class GraderDeps:
+    """What a model-using grader needs at run time."""
+
+    ask: CompleteFn | None = None  # cached, budgeted model access
+    candidate_model: str | None = None  # the model whose outputs are being graded
 
 
 @dataclass(frozen=True)
@@ -59,23 +80,31 @@ class GraderDef:
     version: str
     factory: Factory
     summary: str
+    uses_model: bool = False
 
 
 REGISTRY: dict[str, GraderDef] = {}
 
 
-def register(name: str, version: str = "1") -> Callable[[Factory], Factory]:
+def register(
+    name: str, version: str = "1", *, uses_model: bool = False
+) -> Callable[[Factory], Factory]:
     def deco(factory: Factory) -> Factory:
-        REGISTRY[name] = GraderDef(name, version, factory, (factory.__doc__ or "").strip())
+        doc = (factory.__doc__ or "").strip()
+        REGISTRY[name] = GraderDef(name, version, factory, doc, uses_model)
         return factory
 
     return deco
 
 
-def build(name: str, arg: Any) -> Grader:
+def build(name: str, arg: Any, deps: GraderDeps | None = None) -> Grader:
+    """Build a grader. Without `deps`, a model-using grader only validates its config."""
     if name not in REGISTRY:
         raise GraderConfigError(f"unknown grader {name!r}")
-    return REGISTRY[name].factory(arg)
+    definition = REGISTRY[name]
+    if definition.uses_model:
+        return definition.factory(arg, deps or GraderDeps())
+    return definition.factory(arg)
 
 
 # ------------------------------------------------------------------ helpers

@@ -27,6 +27,7 @@ class Completion:
     output_tokens: int
     latency_ms: int
     cost_usd: float | None
+    cached: bool = False
 
 
 CompleteFn = Callable[[str, list[Message], dict[str, Any]], Completion]
@@ -69,25 +70,30 @@ def throttled(
     fn: CompleteFn,
     rpm: float | None,
     *,
+    per_model: dict[str, float | None] | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> CompleteFn:
-    """Space calls at least 60/rpm seconds apart. `None` or 0 means no limit.
+    """Space calls to each model at least 60/rpm seconds apart. `None` or 0: no limit.
 
-    Free tiers count requests per minute (Gemini's is 15), and LiteLLM's short
-    retries give up long before the window resets, so pace instead of retrying.
+    Free tiers count requests per minute per model (Gemini's flash-lite allows
+    15, flash 5), and LiteLLM's short retries give up long before the window
+    resets, so pace instead of retrying. `per_model` overrides `rpm` for named
+    models, e.g. the judge.
     """
-    if not rpm:
+    overrides = {k: v for k, v in (per_model or {}).items()}
+    if not rpm and not any(overrides.values()):
         return fn
-    interval = 60.0 / rpm
-    last: list[float] = []
+    last: dict[str, float] = {}
 
     def call(model: str, messages: list[Message], params: dict[str, Any]) -> Completion:
-        if last:
-            wait = last[0] + interval - clock()
-            if wait > 0:
-                sleep(wait)
-        last[:] = [clock()]
+        limit = overrides.get(model, rpm)
+        if limit:
+            if model in last:
+                wait = last[model] + 60.0 / limit - clock()
+                if wait > 0:
+                    sleep(wait)
+            last[model] = clock()
         return fn(model, messages, params)
 
     return call

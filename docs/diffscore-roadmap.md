@@ -133,15 +133,17 @@ Don't start a phase until its gate passes. A half-finished diff engine plus a ha
 
 **Goal:** a judge whose verdicts you can defend. This is the differentiator — if you only finish four phases, finish these.
 
-- [ ] Rubric schema: criteria with names and descriptions
-- [ ] Judge grader with structured output: `score`, `failed_criterion`, `evidence` (a quote from the output)
-- [ ] Blinding — the judge prompt contains input and output only, never the prompt version or model name
-- [ ] `diffscore label <run_id>` — a terminal loop showing one output at a time, recording pass/fail into `human_label`
-- [ ] `diffscore calibrate` — `sklearn.metrics.cohen_kappa_score` of judge vs human, printed per grader
-- [ ] Position bias: pairwise mode runs both orders and keeps only agreeing verdicts
-- [ ] Verbosity check: Pearson correlation of score vs output length, flagged above 0.3
-- [ ] Self-preference block: refuse to judge model X with model X
-- [ ] Variance: judge 3× on a 20-case sample, report the spread
+- [x] Rubric schema: criteria with names and descriptions
+- [x] Judge grader with structured output: `score`, `failed_criterion`, `evidence` (a quote from the output)
+- [x] Blinding — the judge prompt contains input and output only, never the prompt version or model name
+- [x] `diffscore label <run_id>` — a terminal loop showing one output at a time, recording pass/fail into `human_label`
+- [x] `diffscore calibrate` — `sklearn.metrics.cohen_kappa_score` of judge vs human, printed per grader
+- [x] Position bias: pairwise mode runs both orders and keeps only agreeing verdicts
+- [x] Verbosity check: Pearson correlation of score vs output length, flagged above 0.3
+- [x] Self-preference block: refuse to judge model X with model X
+- [x] Variance: judge 3× on a 20-case sample, report the spread
+
+> **Status (2026-12-01):** all tooling built, including `calibrate --disagreements` and saved calibration results for the Phase 5 trust card. The gate itself waits on a hand-labelled gold set.
 
 **Gate:** `diffscore calibrate` prints a kappa of 0.6 or better, plus the three bias indicators. If kappa is below 0.6, the rubric is wrong — rewrite it and rerun. That loop *is* the phase.
 
@@ -155,14 +157,16 @@ Don't start a phase until its gate passes. A half-finished diff engine plus a ha
 
 **Goal:** other people can operate it without a terminal. The scaffold and the component conventions already exist from Phase 0, so this phase is screens and data only.
 
-- [ ] FastAPI wrapping the **same service functions** the CLI calls — no business logic in the route handlers
-- [ ] RQ worker and Redis, one job per case, with a progress endpoint
-- [ ] Screens in the existing `web/` app: runs list → run detail (per-case input, output, grades) → diff view with the verdict banner on top
-- [ ] The run-diff table and grader trust card from the landing page, promoted to real components fed by the API
-- [ ] TanStack Query polling for in-flight runs
-- [ ] Encrypt provider keys with Fernet; scrub them from logs and Sentry
+- [x] FastAPI wrapping the **same service functions** the CLI calls — no business logic in the route handlers
+- [x] RQ worker and Redis, one job per case, with a progress endpoint
+- [x] Screens in the existing `web/` app: runs list → run detail (per-case input, output, grades) → diff view with the verdict banner on top
+- [x] The run-diff table and grader trust card from the landing page, promoted to real components fed by the API
+- [x] TanStack Query polling for in-flight runs
+- [x] Encrypt provider keys with Fernet; scrub them from logs and Sentry
 - [ ] Deploy the API and worker on `api.diffscore.space`
-- [ ] Rate limit anonymous runs, cap suite size, enforce `MAX_TOKENS_PER_RUN`
+- [x] Rate limit anonymous runs, cap suite size, enforce `MAX_TOKENS_PER_RUN`
+
+> **Status (2026-12-01):** built and tested locally (API + worker in Docker, screens checked in a browser). Deploying to `api.diffscore.space` needs a server, which is the remaining item.
 
 **Gate:** someone who has never seen the project opens diffscore.space, runs the sample suite, and understands the diff without you narrating.
 
@@ -179,6 +183,7 @@ Don't start a phase until its gate passes. A half-finished diff engine plus a ha
 - [ ] 90-second demo video following the four-beat script in `SPEC.md`
 - [ ] Blog post on judge calibration with your own before/after kappa numbers
 - [ ] `pip install diffscore` works from a clean machine
+  > 2026-12-01: works from the built wheel in a clean venv (init → run → diff, SQLite, no Docker). Live once the first GitHub Release publishes to PyPI; see RELEASING.md.
 
 **Gate:** the video is live, the README is live, and a stranger can install it.
 
