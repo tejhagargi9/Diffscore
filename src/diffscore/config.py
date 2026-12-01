@@ -26,7 +26,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # Core
-    database_url: str = "postgresql+psycopg://diffscore:diffscore@localhost:5432/diffscore"
+    # A local SQLite file by default, so `pip install diffscore` works with no setup.
+    # Postgres for the hosted API: postgresql+psycopg://user:pass@host:5432/db
+    database_url: str = "sqlite:///.diffscore/diffscore.db"
     redis_url: str = "redis://localhost:6379/0"
     secret_key: SecretStr | None = None
     fernet_key: SecretStr | None = None

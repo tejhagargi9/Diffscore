@@ -31,6 +31,9 @@ def upgrade() -> None:
         ),
     )
     # Existing runs: recover each run's case list, in order, from its results.
+    # (Postgres only: SQLite databases are created at the latest schema.)
+    if op.get_bind().dialect.name != "postgresql":
+        return
     op.execute(
         """
         UPDATE run SET case_keys = sub.keys

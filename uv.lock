@@ -655,28 +655,35 @@ wheels = [
 
 [[package]]
 name = "diffscore"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
-    { name = "cryptography" },
-    { name = "fastapi" },
     { name = "jsonschema" },
     { name = "litellm" },
     { name = "numpy" },
-    { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pyyaml" },
-    { name = "redis" },
     { name = "rich" },
-    { name = "rq" },
     { name = "scikit-learn" },
-    { name = "sentry-sdk" },
     { name = "sqlalchemy" },
     { name = "statsmodels" },
     { name = "tenacity" },
     { name = "typer" },
+]
+
+[package.optional-dependencies]
+postgres = [
+    { name = "psycopg", extra = ["binary"] },
+]
+server = [
+    { name = "cryptography" },
+    { name = "fastapi" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "redis" },
+    { name = "rq" },
+    { name = "sentry-sdk" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -694,26 +701,28 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.13" },
-    { name = "cryptography", specifier = ">=50.0.2" },
-    { name = "fastapi", specifier = ">=0.165.0" },
-    { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "cryptography", marker = "extra == 'server'", specifier = ">=42" },
+    { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.115" },
+    { name = "jsonschema", specifier = ">=4.18" },
     { name = "litellm", specifier = ">=1.50" },
-    { name = "numpy", specifier = ">=2.5.5" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
+    { name = "numpy", specifier = ">=1.26" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'server'", specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2.8" },
     { name = "pydantic-settings", specifier = ">=2.4" },
-    { name = "pyyaml", specifier = ">=6.0.4" },
-    { name = "redis", specifier = ">=8.2.0" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "redis", marker = "extra == 'server'", specifier = ">=5.0" },
     { name = "rich", specifier = ">=13.7" },
-    { name = "rq", specifier = ">=3.0.1" },
-    { name = "scikit-learn", specifier = ">=1.9.1" },
-    { name = "sentry-sdk", specifier = ">=3.0.2" },
+    { name = "rq", marker = "extra == 'server'", specifier = ">=3.0" },
+    { name = "scikit-learn", specifier = ">=1.3" },
+    { name = "sentry-sdk", marker = "extra == 'server'", specifier = ">=2.0" },
     { name = "sqlalchemy", specifier = ">=2.0.30" },
-    { name = "statsmodels", specifier = ">=0.15.0" },
-    { name = "tenacity", specifier = ">=9.2.1" },
+    { name = "statsmodels", specifier = ">=0.14" },
+    { name = "tenacity", specifier = ">=8.2" },
     { name = "typer", specifier = ">=0.12" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.55.0" },
+    { name = "uvicorn", extras = ["standard"], marker = "extra == 'server'", specifier = ">=0.30" },
 ]
+provides-extras = ["postgres", "server"]
 
 [package.metadata.requires-dev]
 dev = [

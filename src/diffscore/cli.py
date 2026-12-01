@@ -36,26 +36,40 @@ def _db() -> Iterator[Session]:
     """A session, with the two setup mistakes turned into instructions."""
     from diffscore.db.session import make_session
 
-    session = make_session()
+    session: Session | None = None
     try:
+        session = make_session()  # on SQLite this also creates or upgrades the schema
         yield session
     except OperationalError as exc:
+        hint = (
+            "Check that the folder is writable, or set DATABASE_URL."
+            if get_settings().database_url.startswith("sqlite")
+            else "Start it with [bold]docker compose up -d[/bold] and check DATABASE_URL."
+        )
         console.print(
-            "[red]database not reachable.[/red] Start it with "
-            "[bold]docker compose up -d[/bold] and check DATABASE_URL.\n"
+            f"[red]database not reachable.[/red] {hint}\n"
             f"[dim]{escape(describe_error(exc.orig or exc))}[/dim]"
+        )
+        raise typer.Exit(2) from exc
+    except ModuleNotFoundError as exc:
+        if exc.name != "psycopg":
+            raise
+        console.print(
+            "[red]DATABASE_URL points at Postgres, but its driver isn't installed.[/red] "
+            'Run [bold]pip install "diffscore\\[postgres]"[/bold], or unset DATABASE_URL '
+            "to use the local SQLite file."
         )
         raise typer.Exit(2) from exc
     except ProgrammingError as exc:
         if "does not exist" not in str(exc):
             raise
         console.print(
-            "[red]database schema missing or out of date.[/red] "
-            "Run [bold]uv run alembic upgrade head[/bold]."
+            "[red]database schema missing or out of date.[/red] Run [bold]diffscore migrate[/bold]."
         )
         raise typer.Exit(2) from exc
     finally:
-        session.close()
+        if session is not None:
+            session.close()
 
 
 def _load(path: Path) -> LoadedSuite:
@@ -736,9 +750,70 @@ def smoke(
     )
 
 
+def _needs_server_extra(*modules: str) -> None:
+    from importlib.util import find_spec
+
+    missing = [m for m in modules if find_spec(m) is None]
+    if missing:
+        console.print(
+            f"[red]this needs the server extras[/red] (missing: {', '.join(missing)}). "
+            'Install them with [bold]pip install "diffscore\\[server]"[/bold].'
+        )
+        raise typer.Exit(2)
+
+
+@app.command()
+def init(
+    directory: Annotated[
+        Path, typer.Argument(help="Project folder to set up (default: here).")
+    ] = Path("."),
+    force: Annotated[
+        bool, typer.Option("--force", help="Overwrite files that already exist.")
+    ] = False,
+) -> None:
+    """Create a starter suite, its prompt and a .env, ready for `diffscore run`."""
+    from importlib.resources import files
+
+    templates = files("diffscore") / "templates"
+    plan = [
+        (
+            "example.yaml",
+            directory / "evals" / "example.yaml",
+            "10 test cases for a small support bot",
+        ),
+        (
+            "example-prompt.md",
+            directory / "evals" / "prompts" / "example.md",
+            "the prompt under test",
+        ),
+        ("env.example", directory / ".env", "add your provider key here"),
+    ]
+    for template, target, what in plan:
+        if target.exists() and not force:
+            console.print(
+                f"  [dim]kept[/dim]    {target.as_posix()}  [dim](exists; --force replaces)[/dim]"
+            )
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text((templates / template).read_text(encoding="utf-8"), encoding="utf-8")
+        console.print(f"  [green]created[/green] {target.as_posix()}  [dim]{what}[/dim]")
+
+    suite = (directory / "evals" / "example.yaml").as_posix()
+    console.print(
+        "\nNext:\n"
+        f"  1. Put your key in [bold]{(directory / '.env').as_posix()}[/bold] "
+        "(GEMINI_API_KEY has a free tier).\n"
+        f"  2. [bold]diffscore run {suite}[/bold]   the first run becomes the baseline\n"
+        "  3. Edit the prompt, run again, and read the verdict.\n\n"
+        "[dim]Add .env and .diffscore/ to your .gitignore: the first holds your key, "
+        "the second your results and response cache.[/dim]"
+    )
+
+
 @app.command()
 def genkey() -> None:
     """Print a new FERNET_KEY for encrypting stored provider keys."""
+    _needs_server_extra("cryptography")
     from cryptography.fernet import Fernet
 
     console.print(Fernet.generate_key().decode())
@@ -751,6 +826,7 @@ def serve(
     reload: Annotated[bool, typer.Option("--reload", help="Restart on code changes.")] = False,
 ) -> None:
     """Run the HTTP API for the web app (the queue worker runs separately)."""
+    _needs_server_extra("uvicorn", "fastapi", "rq")
     import uvicorn
 
     uvicorn.run("diffscore.api:app", host=host, port=port, reload=reload)
@@ -760,16 +836,14 @@ def serve(
 def migrate() -> None:
     """Create or upgrade the database schema at DATABASE_URL.
 
-    Works from a pip install as well as from the repo: the migrations ship
-    inside the package, so no alembic.ini is needed.
+    Only needed for Postgres: the default SQLite file sets itself up. Works from
+    a pip install as well as from the repo, since the migrations ship inside the
+    package.
     """
-    from alembic import command
-    from alembic.config import Config
+    from diffscore.db.migrate import upgrade
 
-    cfg = Config()
-    cfg.set_main_option("script_location", str(Path(__file__).parent / "migrations"))
     try:
-        command.upgrade(cfg, "head")
+        upgrade(get_settings().database_url)
     except OperationalError as exc:
         console.print(
             "[red]database not reachable.[/red] Check DATABASE_URL "
