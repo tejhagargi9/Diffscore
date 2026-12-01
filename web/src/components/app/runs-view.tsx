@@ -69,7 +69,17 @@ export function RunsView() {
         {runs.isPending ? (
           <Notice>Loading runs…</Notice>
         ) : runs.isError ? (
-          <Notice tone="error">{(runs.error as Error).message}</Notice>
+          (runs.error as ApiError).status === 0 ? (
+            <Notice>
+              The live Diffscore service isn&rsquo;t running here. See{" "}
+              <Link href="/demo" className="font-medium text-foreground underline underline-offset-2">
+                the recorded demo
+              </Link>{" "}
+              instead: real runs, verdicts and judge evidence, nothing to install.
+            </Notice>
+          ) : (
+            <Notice tone="error">{(runs.error as Error).message}</Notice>
+          )
         ) : runs.data.length === 0 ? (
           <Notice>No runs you can see yet. Run a sample above to make one.</Notice>
         ) : (
