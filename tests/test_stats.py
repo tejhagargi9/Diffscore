@@ -59,3 +59,57 @@ def test_bootstrap_ci_of_no_change_includes_zero() -> None:
 )  # fmt: skip
 def test_format_p(p: float, text: str) -> None:
     assert format_p(p) == text
+
+
+# ------------------------------------------------------------------ cross-checks
+# The pure-Python implementations must agree with the scientific libraries they
+# replaced. Those libraries are development-only dependencies, never installed
+# for users.
+
+
+def test_mcnemar_matches_statsmodels_everywhere() -> None:
+    from statsmodels.stats.contingency_tables import mcnemar as sm_mcnemar
+
+    for b in range(0, 40):
+        for c in range(0, 40):
+            if b + c == 0:
+                continue
+            ours = mcnemar_test(b, c).p_value
+            theirs = sm_mcnemar([[0, b], [c, 0]], exact=b + c < 25, correction=True).pvalue
+            assert ours == pytest.approx(min(1.0, theirs), abs=1e-12), (b, c)
+
+
+def test_kappa_matches_scikit_learn() -> None:
+    import random
+
+    from sklearn.metrics import cohen_kappa_score
+
+    from diffscore.calibration import kappa
+
+    rng = random.Random(7)
+    for _ in range(300):
+        n = rng.randint(2, 60)
+        human = [rng.random() < 0.6 for _ in range(n)]
+        judge = [h if rng.random() < 0.8 else not h for h in human]
+        ours, _ = kappa(human, judge)
+        if ours is None:
+            continue
+        assert ours == pytest.approx(cohen_kappa_score(human, judge), abs=1e-12)
+
+
+def test_pearson_and_quantile_match_numpy() -> None:
+    import random
+
+    import numpy as np
+
+    from diffscore.calibration import pearson
+    from diffscore.stats import quantile
+
+    rng = random.Random(3)
+    for _ in range(100):
+        x = [rng.random() for _ in range(rng.randint(5, 50))]
+        y = [v * rng.uniform(-1, 1) + rng.random() for v in x]
+        assert pearson(x, y) == pytest.approx(float(np.corrcoef(x, y)[0, 1]), abs=1e-9)
+        s = sorted(x)
+        for q in (0.0, 0.025, 0.5, 0.975, 1.0):
+            assert quantile(s, q) == pytest.approx(float(np.quantile(s, q)), abs=1e-12)
