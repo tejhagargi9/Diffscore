@@ -137,7 +137,8 @@ def validate(suite: Annotated[Path, typer.Argument(help="Suite YAML file.")]) ->
 def run(
     suite: Annotated[Path, typer.Argument(help="Suite YAML file.")],
     model: Annotated[
-        str | None, typer.Option(help="Override the suite's model (any LiteLLM model string).")
+        str | None,
+        typer.Option(help="Override the suite's model, e.g. openai/gpt-..."),
     ] = None,
     rpm: Annotated[
         float | None,
@@ -727,7 +728,8 @@ def calibrate(
 @app.command()
 def smoke(
     model: Annotated[
-        str | None, typer.Option(help="Any LiteLLM model string. Defaults to DEFAULT_MODEL.")
+        str | None,
+        typer.Option(help="e.g. openai/gpt-.... Defaults to DEFAULT_MODEL."),
     ] = None,
     prompt: Annotated[str, typer.Option(help="What to send.")] = "Reply with exactly: pong",
 ) -> None:

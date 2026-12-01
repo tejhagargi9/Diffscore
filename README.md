@@ -59,8 +59,19 @@ diffscore runs                               # history
 No database to set up: results and the response cache live in
 `.diffscore/diffscore.db` beside your project. Add `.diffscore/` and `.env` to
 your `.gitignore`. `--rpm 14` (or `MODEL_RPM=14`) keeps under Gemini's free-tier
-limit of 15 requests a minute, and `--model` swaps in any
-[LiteLLM model](https://docs.litellm.ai/docs/providers).
+limit of 15 requests a minute, and `--model` swaps the model.
+
+**Providers.** Built in, with nothing extra to install: `gemini/…`, `openai/…`
+(or bare `gpt-…`), `anthropic/…` (or bare `claude-…`), `groq/…`, `openrouter/…`
+(which reaches most other models) and `ollama/…` for local models. Set the
+matching key in `.env`, e.g. `OPENAI_API_KEY`. For the 100+ other providers
+[LiteLLM](https://docs.litellm.ai/docs/providers) supports, install
+`pip install "diffscore[litellm]"`. Costs come from LiteLLM's public price
+list, fetched once a week into `.diffscore/`.
+
+The install is small on purpose (about 7 MB): no numpy, scipy or LiteLLM by
+default. The statistics (McNemar, bootstrap, Cohen's kappa) are plain Python,
+tested against statsmodels and scikit-learn.
 
 A suite is a YAML file: a prompt, a model, and cases with graders.
 `diffscore validate <file>` checks one without running it. Graders:
@@ -73,7 +84,7 @@ Grading is a separate stage from generation, so fixing a rubric costs no model c
 
 ```
   Web UI  ──►  API (FastAPI)  ──►  Workers (Redis/RQ)  ◄──►  Model providers
-                    │                     │                   (via LiteLLM)
+                    │                     │                (built-in client)
                     │                     ▼
                     │                 Graders — deterministic, then LLM judge
                     │                     │
@@ -105,8 +116,8 @@ regression without a p-value.
 | API | FastAPI + Pydantic v2, Python 3.12 |
 | Database | PostgreSQL 16 (`JSONB`), SQLAlchemy 2.0 + Alembic |
 | Queue | Redis + RQ |
-| Model calls | LiteLLM |
-| Statistics | `statsmodels`, `scikit-learn`, `numpy` |
+| Model calls | Built-in HTTPS client (6 providers); LiteLLM optional for the rest |
+| Statistics | Plain Python, cross-checked against `statsmodels` and `scikit-learn` in tests |
 | Web | Next.js 15 App Router, TypeScript, Tailwind + shadcn/ui, TanStack Query |
 | Local dev | Docker Compose — api, worker, postgres, redis |
 | Hosting | Vercel (web) + Fly.io or a Hetzner VPS (api, worker) |
