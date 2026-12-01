@@ -1,0 +1,35 @@
+# Local development: Postgres and Redis only.
+# The api and worker services join this file in Phase 5, once they exist.
+#
+#   docker compose up -d
+#   uv run alembic upgrade head
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: diffscore
+      POSTGRES_PASSWORD: diffscore
+      POSTGRES_DB: diffscore
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U diffscore -d diffscore"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

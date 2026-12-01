@@ -79,12 +79,12 @@ Don't start a phase until its gate passes. A half-finished diff engine plus a ha
 
 **Goal:** an empty backend that boots, migrates and can reach a model.
 
-- [ ] `uv init`, MIT licence, `ruff` + `mypy` configured
-- [ ] `docker-compose.yml` with `postgres:16` and `redis:7` only
-- [ ] SQLAlchemy models: `project`, `prompt_version`, `suite`, `case`, `run`, `result`, `grade`, `human_label`, `cache`
-- [ ] `alembic init`, first migration, `alembic upgrade head`
-- [ ] `.env.example` with every variable from the spec
-- [ ] LiteLLM smoke test: one call to Gemini's free tier, printed to stdout
+- [x] `uv init`, MIT licence, `ruff` + `mypy` configured
+- [x] `docker-compose.yml` with `postgres:16` and `redis:7` only
+- [x] SQLAlchemy models: `project`, `prompt_version`, `suite`, `case`, `run`, `result`, `grade`, `human_label`, `cache`
+- [x] `alembic init`, first migration, `alembic upgrade head`
+- [x] `.env.example` with every variable from the spec
+- [x] LiteLLM smoke test: one call to Gemini's free tier, printed to stdout
 
 **Gate:** `docker compose up` and `alembic upgrade head` both succeed, and one model call returns text.
 
@@ -96,14 +96,14 @@ Don't start a phase until its gate passes. A half-finished diff engine plus a ha
 
 **Goal:** a CLI that runs a suite and tells you what passed.
 
-- [ ] Suite schema in Pydantic: name, prompt (inline or file), model, `cases[]` with `input`, `expect`, `graders`
-- [ ] YAML loader with useful validation errors — name the case and the field, not just "ValidationError"
-- [ ] Runner: for each case → cache lookup → LiteLLM call → persist `result` with tokens, latency, cost
-- [ ] Content-hash cache: `sha256(prompt + input + model + params)` → output
-- [ ] Deterministic graders: `equals`, `contains`, `not_contains`, `regex`, `json_schema`, `max_latency_ms`, `max_cost`
-- [ ] Grader registry — a dict of name → callable returning `Grade(score, verdict, reason)`
-- [ ] Typer CLI: `diffscore run <suite.yaml>`, `diffscore runs`, `diffscore show <run_id>`, Rich tables
-- [ ] Tests: every grader unit-tested against a **fake model function**, so the suite runs offline with no API key
+- [x] Suite schema in Pydantic: name, prompt (inline or file), model, `cases[]` with `input`, `expect`, `graders`
+- [x] YAML loader with useful validation errors — name the case and the field, not just "ValidationError"
+- [x] Runner: for each case → cache lookup → LiteLLM call → persist `result` with tokens, latency, cost
+- [x] Content-hash cache: `sha256(prompt + input + model + params)` → output
+- [x] Deterministic graders: `equals`, `contains`, `not_contains`, `regex`, `json_schema`, `max_latency_ms`, `max_cost`
+- [x] Grader registry — a dict of name → callable returning `Grade(score, verdict, reason)`
+- [x] Typer CLI: `diffscore run <suite.yaml>`, `diffscore runs`, `diffscore show <run_id>`, Rich tables
+- [x] Tests: every grader unit-tested against a **fake model function**, so the suite runs offline with no API key
 
 **Gate:** a 50-case suite runs end to end and prints per-case pass/fail. Run it a second time and watch zero API calls happen.
 
@@ -115,13 +115,13 @@ Don't start a phase until its gate passes. A half-finished diff engine plus a ha
 
 **Goal:** the thing the product is named after.
 
-- [ ] Baseline pointer per suite, plus `--baseline <run_id>` to override
-- [ ] Diff engine: join two runs on `case_id`, classify each as improved / regressed / unchanged / new
-- [ ] McNemar's test via `statsmodels.stats.contingency_tables.mcnemar` on the pass→fail and fail→pass counts
-- [ ] Bootstrap confidence interval on the mean score delta, for non-binary graders
-- [ ] `diffscore diff <runA> <runB>` — verdict banner, then only the changed cases
-- [ ] Exit code 1 on a *significant* regression, 0 otherwise — this is what makes it CI-usable
-- [ ] A GitHub Actions snippet in the README that uses that exit code
+- [x] Baseline pointer per suite, plus `--baseline <run_id>` to override
+- [x] Diff engine: join two runs on `case_id`, classify each as improved / regressed / unchanged / new
+- [x] McNemar's test via `statsmodels.stats.contingency_tables.mcnemar` on the pass→fail and fail→pass counts
+- [x] Bootstrap confidence interval on the mean score delta, for non-binary graders
+- [x] `diffscore diff <runA> <runB>` — verdict banner, then only the changed cases
+- [x] Exit code 1 on a *significant* regression, 0 otherwise — this is what makes it CI-usable
+- [x] A GitHub Actions snippet in the README that uses that exit code
 
 **Gate:** change a prompt, rerun, and the terminal prints something like `regression on 4 cases (p = 0.02)` with a non-zero exit code. An insignificant change must print `no significant change (p = 0.41)` and exit 0.
 

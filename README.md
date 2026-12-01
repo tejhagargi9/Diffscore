@@ -7,9 +7,10 @@
 
 [diffscore.space](https://diffscore.space) · Python 3.12 · FastAPI · Next.js 15
 
-> **Status: pre-alpha — placeholder README.**
-> Nothing is built yet. This repo currently holds the build spec and the phase
-> roadmap only. Replace this file once Phase 1 lands.
+> **Status: pre-alpha.** Phases 0–3 are in: the landing page, a CLI that runs
+> a suite with cached model calls and deterministic graders, and a diff that
+> reports a verdict with a p-value and gates CI. The calibrated LLM judge
+> (Phase 4) is next — see the [roadmap](docs/diffscore-roadmap.md).
 
 ---
 
@@ -61,7 +62,7 @@ Four decisions carry the design:
 
 The interesting work is the judge layer: measuring the judge against your own
 labels (Cohen's kappa against a gold set), controlling for position, verbosity,
-self-preference and leniency bias, and never calling a two-case difference a
+self-preference and version-leak bias, and never calling a two-case difference a
 regression without a p-value.
 
 ## Stack
@@ -82,7 +83,7 @@ separate vector database.
 
 ## Roadmap
 
-~65 hours across seven phases, each with a gate to pass.
+~71 hours across seven phases, each with a gate to pass.
 
 | Phase | | Hours |
 | --- | --- | --- |
@@ -107,8 +108,108 @@ Phase 4 is the one that matters.
 
 ## Getting started
 
-Not yet — there's no code to run. Once Phase 1 lands this section becomes
-`docker compose up`.
+Needs Python 3.12+, [uv](https://docs.astral.sh/uv/) and Docker.
+
+```bash
+cp .env.example .env            # then add at least one provider key, e.g. GEMINI_API_KEY
+docker compose up -d            # postgres 16 + redis 7
+uv sync
+uv run diffscore migrate        # create the schema
+uv run diffscore smoke          # one model call through LiteLLM
+
+uv run diffscore run examples/support.yaml --rpm 14   # 50 cases; rerun it and it's free
+uv run diffscore runs                                 # recent runs
+uv run diffscore show <run-id> --failed --outputs     # what failed and why
+```
+
+`--rpm 14` (or `MODEL_RPM=14` in `.env`) keeps under Gemini's free-tier limit
+of 15 requests a minute. `--model` swaps in any LiteLLM model string.
+
+### Did my change make it better or worse?
+
+The first completed run of a suite becomes its **baseline**. Every later
+`diffscore run` is diffed against it, and the verdict comes first:
+
+```
+ regression on 7 cases (p = 0.02)
+run #7 (baseline) -> run #10  |  prompt changed  |  support
+7 regressed, 0 improved, 43 unchanged  |  McNemar exact, alpha 0.05
+mean score change -0.047 (95% CI -0.080 to -0.020)
+```
+
+That is a real run: the shipping section was deleted from the example prompt.
+A tweak that fixes one case and breaks another reports
+`no significant change (p = 1.00)` instead — two flipped cases are noise, not
+a regression. The p-value is McNemar's test on the paired pass/fail flips
+(exact below 25 flips); the interval is a paired bootstrap of the mean score.
+
+```bash
+uv run diffscore diff 10            # run 10 vs its suite's baseline
+uv run diffscore diff 7 10 --all    # any two runs, including unchanged cases
+uv run diffscore baseline 10        # promote a run to baseline
+uv run diffscore run suite.yaml --baseline previous   # diff vs the last run instead
+```
+
+`diffscore run` and `diffscore diff` exit **1 only on a statistically
+significant regression**, so they can gate a pull request.
+
+### In CI
+
+Run the suite on the base branch's prompt, then on the pull request's, and
+diff the two. The job fails only when the regression is significant.
+
+```yaml
+# .github/workflows/prompt-regression.yml
+name: prompt regression
+on:
+  pull_request:
+    paths: ["prompts/**", "evals/**"]
+
+jobs:
+  diffscore:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: ds, POSTGRES_PASSWORD: ds, POSTGRES_DB: ds }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U ds" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://ds:ds@localhost:5432/ds
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      MODEL_RPM: "14"
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      # Until it is on PyPI:
+      - run: pip install "git+https://github.com/tejhagargi9/Diffscore@main"
+      - run: diffscore migrate
+      - name: Baseline = the base branch's prompt
+        run: |
+          git worktree add /tmp/base "origin/${{ github.base_ref }}"
+          diffscore run /tmp/base/evals/support.yaml --no-diff --quiet
+      - name: Diff the pull request against it
+        run: diffscore run evals/support.yaml --baseline previous
+```
+
+The CI database starts empty, so both runs make real model calls.
+
+A suite is a YAML file: a prompt, a model, and cases with graders.
+[`examples/support.yaml`](examples/support.yaml) shows every option;
+`diffscore validate <file>` checks one without running it. Graders available
+now: `equals`, `contains`, `not_contains`, `regex`, `json_schema`,
+`max_latency_ms`, `max_cost`.
+
+Development checks:
+
+```bash
+uv run pytest && uv run ruff check . && uv run mypy
+uv run alembic revision --autogenerate -m "..."   # after changing a model
+```
+
+The landing page lives in [`web/`](web/README.md).
 
 ## License
 
