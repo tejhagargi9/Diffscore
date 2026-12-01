@@ -17,6 +17,7 @@ const NAV = [
 ];
 
 const APP_NAV = [
+  { href: "/docs", label: "Docs" },
   { href: "/demo", label: "Demo" },
   { href: "/runs", label: "Runs" },
   { href: "/#how", label: "How it works" },
@@ -84,12 +85,17 @@ export function SiteHeader({ variant = "site" }: { variant?: "site" | "app" }) {
             </a>
           </Button>
           {variant === "app" ? null : (
-            <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
-              <Link href="/demo">Demo</Link>
-            </Button>
+            <>
+              <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
+                <Link href="/docs">Docs</Link>
+              </Button>
+              <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
+                <Link href="/demo">Demo</Link>
+              </Button>
+            </>
           )}
           <Button asChild size="sm">
-            <a href={variant === "app" ? "/#install" : "#install"}>Get started</a>
+            <Link href="/docs/quickstart">Get started</Link>
           </Button>
         </div>
       </Shell>

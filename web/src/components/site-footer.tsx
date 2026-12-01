@@ -6,11 +6,11 @@ const COLUMNS = [
   {
     heading: "Product",
     links: [
-      { label: "How it works", href: "#how" },
-      { label: "The verdict", href: "#verdict" },
-      { label: "The judge", href: "#judge" },
-      { label: "Graders", href: "#graders" },
-      { label: "Install", href: "#install" },
+      { label: "Docs", href: "/docs" },
+      { label: "Demo", href: "/demo" },
+      { label: "How it works", href: "/#how" },
+      { label: "The verdict", href: "/#verdict" },
+      { label: "The judge", href: "/#judge" },
     ],
   },
   {

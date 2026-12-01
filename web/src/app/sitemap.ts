@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { ALL_DOCS, docHref } from "@/lib/docs-nav";
 import { SITE } from "@/lib/site";
 
 export default function sitemap(): MetadataRoute.Sitemap {
@@ -17,6 +18,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "weekly",
       priority: 0.9,
     },
+    ...ALL_DOCS.map((d) => ({
+      url: `${SITE.url}${docHref(d.slug)}`,
+      lastModified,
+      changeFrequency: "weekly" as const,
+      priority: d.slug ? 0.7 : 0.9,
+    })),
     {
       url: `${SITE.url}/privacy`,
       lastModified,
