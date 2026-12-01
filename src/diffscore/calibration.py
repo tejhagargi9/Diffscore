@@ -21,12 +21,12 @@ Reported per judge:
 
 from __future__ import annotations
 
+import statistics
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -160,18 +160,20 @@ def kappa(human: list[bool], judge: list[bool]) -> tuple[float | None, str | Non
         return None, "need at least 2 labelled outputs"
     if len(set(human) | set(judge)) < 2:
         return None, "every label and verdict is the same class, so kappa is undefined"
-    from sklearn.metrics import cohen_kappa_score  # slow import
-
-    value = float(cohen_kappa_score(human, judge))
-    if np.isnan(value):
+    # Cohen's kappa: agreement beyond what the two raters' base rates give by chance.
+    n = len(human)
+    observed = sum(h == j for h, j in zip(human, judge, strict=True)) / n
+    human_pass, judge_pass = sum(human) / n, sum(judge) / n
+    chance = human_pass * judge_pass + (1 - human_pass) * (1 - judge_pass)
+    if chance >= 1:
         return None, "kappa is undefined for these labels (one class only)"
-    return value, None
+    return (observed - chance) / (1 - chance), None
 
 
 def pearson(x: list[float], y: list[float]) -> float | None:
-    if len(x) < 5 or np.std(x) == 0 or np.std(y) == 0:
+    if len(x) < 5 or len(set(x)) < 2 or len(set(y)) < 2:
         return None
-    return float(np.corrcoef(x, y)[0, 1])
+    return statistics.correlation(x, y)
 
 
 def _suite_id(session: Session, spec: SuiteFile) -> int:
@@ -323,7 +325,7 @@ def calibrate(
             flipped += len({v.passed for v in runs}) > 1
             spreads.append(max(v.score for v in runs) - min(v.score for v in runs))
         variance = Variance(
-            len(spreads), repeats, flipped, float(np.mean(spreads)) if spreads else 0.0
+            len(spreads), repeats, flipped, statistics.fmean(spreads) if spreads else 0.0
         )
 
     return Report(

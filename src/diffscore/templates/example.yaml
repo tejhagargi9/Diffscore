@@ -11,7 +11,8 @@
 # verdict needs at least 6 cases to flip the same way before it can be significant.
 
 name: example
-# Any LiteLLM model string: gemini/..., openai/..., anthropic/..., groq/..., ollama/...
+# Built in: gemini/..., openai/..., anthropic/..., groq/..., openrouter/..., ollama/...
+# (others via pip install "diffscore[litellm]")
 model: gemini/gemini-3.5-flash-lite
 prompt_file: prompts/example.md
 params:

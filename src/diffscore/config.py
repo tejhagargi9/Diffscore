@@ -12,7 +12,7 @@ from functools import lru_cache
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Provider keys LiteLLM reads straight from the process environment.
+# Provider keys, exported to the environment when the optional LiteLLM path is used.
 _PROVIDER_ENV = {
     "openrouter_api_key": "OPENROUTER_API_KEY",
     "gemini_api_key": "GEMINI_API_KEY",
@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     max_tokens_per_run: int = 500_000
     max_cases_anonymous: int = 25
     model_rpm: float | None = None  # pace model calls; Gemini's free tier allows 15/min
+
+    # Model prices (LiteLLM's public list), refreshed weekly; used when LiteLLM isn't installed.
+    prices_cache: str = ".diffscore/prices.json"
 
     # API and queue (Phase 5)
     queue_sync: bool = False  # run jobs inline in the API process (dev and tests)

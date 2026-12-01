@@ -59,6 +59,10 @@ class Diff:
     p_value: float
     method: str
     interval: Interval | None
+    # (grader name, version) pairs each run graded with. If they differ, a
+    # pass/fail flip may come from the checks changing, not the prompt.
+    graders_a: frozenset[tuple[str, str]] = frozenset()
+    graders_b: frozenset[tuple[str, str]] = frozenset()
 
     @property
     def counts(self) -> Counter[Change]:
@@ -128,7 +132,23 @@ class Diff:
             parts.append("prompt changed")
         if self.a.model != self.b.model:
             parts.append(f"model {self.a.model} -> {self.b.model}")
-        return ", ".join(parts) or "same prompt and model"
+        if self.graders_changed:
+            parts.append(f"graders changed ({self.graders_changed})")
+        return ", ".join(parts) or "same prompt, model and graders"
+
+    @property
+    def graders_changed(self) -> str | None:
+        """What differs in how the two runs were graded, or None if nothing."""
+        names_a = {n for n, _ in self.graders_a}
+        names_b = {n for n, _ in self.graders_b}
+        bits = [f"+{n}" for n in sorted(names_b - names_a)]
+        bits += [f"-{n}" for n in sorted(names_a - names_b)]
+        bits += [
+            f"{n} rubric/version"
+            for n in sorted(names_a & names_b)
+            if {v for m, v in self.graders_a if m == n} != {v for m, v in self.graders_b if m == n}
+        ]
+        return ", ".join(bits) or None
 
 
 def _cases(n: int) -> str:
@@ -239,7 +259,13 @@ def diff_runs(
         p_value=test.p_value,
         method=test.method,
         interval=bootstrap_mean_ci(deltas, seed=seed),
+        graders_a=_graders(run_a),
+        graders_b=_graders(run_b),
     )
+
+
+def _graders(run: Run) -> frozenset[tuple[str, str]]:
+    return frozenset((g.grader_name, g.grader_version) for r in run.results for g in r.grades)
 
 
 # ------------------------------------------------------------------ baselines

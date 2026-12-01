@@ -16,6 +16,7 @@ x-app: &app
     REDIS_URL: redis://redis:6379/0
     SAMPLES_DIR: /app/examples
     QUEUE_SYNC: "false"
+    PRICES_CACHE: /tmp/diffscore-prices.json  # /app is read-only for the app user
   depends_on:
     postgres: {condition: service_healthy}
     redis: {condition: service_healthy}
