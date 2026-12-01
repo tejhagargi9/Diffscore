@@ -126,6 +126,11 @@ class Run(_Timestamped, Base):
     params: Mapped[dict[str, Any]] = mapped_column(default=dict)
     status: Mapped[str] = mapped_column(String(20), default="pending")
     error: Mapped[str | None] = mapped_column(Text)  # why a run stopped early
+    # The case ids in this run, in order: the suite as it was when the run started.
+    case_keys: Mapped[list[Any]] = mapped_column(default=list)
+    # A visitor's own provider keys for this run only (Fernet ciphertext); wiped
+    # when the run finishes. Never returned by the API.
+    provider_keys_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
     # Everything this run paid for: answers and judge calls, cache hits excluded.
     tokens_spent: Mapped[int | None] = mapped_column(Integer)
     cost_spent: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))

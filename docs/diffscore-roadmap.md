@@ -157,14 +157,16 @@ Don't start a phase until its gate passes. A half-finished diff engine plus a ha
 
 **Goal:** other people can operate it without a terminal. The scaffold and the component conventions already exist from Phase 0, so this phase is screens and data only.
 
-- [ ] FastAPI wrapping the **same service functions** the CLI calls — no business logic in the route handlers
-- [ ] RQ worker and Redis, one job per case, with a progress endpoint
-- [ ] Screens in the existing `web/` app: runs list → run detail (per-case input, output, grades) → diff view with the verdict banner on top
-- [ ] The run-diff table and grader trust card from the landing page, promoted to real components fed by the API
-- [ ] TanStack Query polling for in-flight runs
-- [ ] Encrypt provider keys with Fernet; scrub them from logs and Sentry
+- [x] FastAPI wrapping the **same service functions** the CLI calls — no business logic in the route handlers
+- [x] RQ worker and Redis, one job per case, with a progress endpoint
+- [x] Screens in the existing `web/` app: runs list → run detail (per-case input, output, grades) → diff view with the verdict banner on top
+- [x] The run-diff table and grader trust card from the landing page, promoted to real components fed by the API
+- [x] TanStack Query polling for in-flight runs
+- [x] Encrypt provider keys with Fernet; scrub them from logs and Sentry
 - [ ] Deploy the API and worker on `api.diffscore.space`
-- [ ] Rate limit anonymous runs, cap suite size, enforce `MAX_TOKENS_PER_RUN`
+- [x] Rate limit anonymous runs, cap suite size, enforce `MAX_TOKENS_PER_RUN`
+
+> **Status (2026-12-01):** built and tested locally (API + worker in Docker, screens checked in a browser). Deploying to `api.diffscore.space` needs a server, which is the remaining item.
 
 **Gate:** someone who has never seen the project opens diffscore.space, runs the sample suite, and understands the diff without you narrating.
 
