@@ -14,8 +14,6 @@ export function DiffView() {
   const params = useSearchParams();
   const baseline = params.get("baseline");
   const candidate = params.get("candidate");
-  const [showAll, setShowAll] = useState(false);
-
   const diff = useQuery({
     queryKey: ["diff", baseline, candidate],
     queryFn: () => api<Diff>(`/api/diff?baseline=${baseline}&candidate=${candidate}`),
@@ -45,13 +43,22 @@ export function DiffView() {
       ) : diff.isError ? (
         <Notice tone="error">{(diff.error as Error).message}</Notice>
       ) : (
-        <DiffBody d={diff.data} showAll={showAll} onToggle={() => setShowAll((v) => !v)} />
+        <DiffBody d={diff.data} />
       )}
     </Shell>
   );
 }
 
-function DiffBody({ d, showAll, onToggle }: { d: Diff; showAll: boolean; onToggle: () => void }) {
+/** The verdict, then the cases that changed. Renders live or recorded data. */
+export function DiffBody({
+  d,
+  runHref = (id) => `/runs/${id}`,
+}: {
+  d: Diff;
+  runHref?: (id: number) => string;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const onToggle = () => setShowAll((v) => !v);
   const rows = d.cases.filter((c) => showAll || c.change !== "unchanged");
   const paired = d.regressed + d.improved + d.unchanged;
   return (
@@ -125,7 +132,7 @@ function DiffBody({ d, showAll, onToggle }: { d: Diff; showAll: boolean; onToggl
                     <td className="px-3 py-2.5 font-mono text-[0.8125rem]">
                       <Link
                         className="hover:underline"
-                        href={`/runs/${d.candidate.id}`}
+                        href={runHref(d.candidate.id)}
                         title="Open the run to read this case"
                       >
                         {c.key}
