@@ -51,3 +51,23 @@ def test_no_rpm_means_no_wrapper() -> None:
 
     assert throttled(fn, None) is fn
     assert throttled(fn, 0) is fn
+
+
+def test_each_model_is_paced_separately() -> None:
+    now = [0.0]
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    def fn(model: str, messages: list[Message], params: dict[str, Any]) -> Completion:
+        return Completion("ok", model, 1, 1, 1, None)
+
+    # answers at 15/min (4 s apart), the judge at 5/min (12 s apart)
+    call = throttled(fn, 15, per_model={"judge": 5}, clock=lambda: now[0], sleep=sleep)
+    call("answer", [], {})
+    call("judge", [], {})  # different model: no wait
+    call("answer", [], {})  # 4 s after the first answer
+    call("judge", [], {})  # 12 s after the first judge call, 4 s have passed
+    assert slept == [4.0, 8.0]

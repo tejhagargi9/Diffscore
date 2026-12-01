@@ -21,8 +21,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from diffscore.db import Cache, Case, Grade, Project, PromptVersion, Result, Run, Suite
-from diffscore.graders import Output, build
-from diffscore.llm import CompleteFn, Message, describe_error
+from diffscore.graders import GraderDeps, GraderRuntimeError, Output, build
+from diffscore.judge import check_not_self_judging, parse_config
+from diffscore.llm import CompleteFn, Completion, Message, describe_error
 from diffscore.suite import CaseSpec, SuiteFile
 
 Outcome = Literal["pass", "fail", "error", "ungraded"]
@@ -114,6 +115,64 @@ def _sync_cases(session: Session, suite: Suite, spec: SuiteFile) -> dict[str, Ca
     return rows
 
 
+def cached_ask(
+    session: Session,
+    fn: CompleteFn,
+    *,
+    on_call: Callable[[], None] | None = None,
+    on_spend: Callable[[Completion], None] | None = None,
+) -> CompleteFn:
+    """Wrap a model function with the content-hash cache.
+
+    Used for generation and for the judge alike, so re-grading stored outputs
+    with an unchanged rubric is free too. Params starting with `_` shape the
+    cache key only (e.g. `_repeat` asks for a fresh sample) and are not sent.
+    Failed calls are never cached.
+    """
+
+    def ask(model: str, messages: list[Message], params: dict[str, Any]) -> Completion:
+        key = cache_key(model, messages, params)
+        hit = session.get(Cache, key)
+        if hit is not None:
+            hit.hit_count += 1
+            return Completion(
+                text=hit.output,
+                model=model,
+                input_tokens=hit.input_tokens or 0,
+                output_tokens=hit.output_tokens or 0,
+                latency_ms=hit.latency_ms or 0,
+                cost_usd=None if hit.cost_usd is None else float(hit.cost_usd),
+                cached=True,
+            )
+        if on_call:
+            on_call()
+        done = fn(model, messages, {k: v for k, v in params.items() if not k.startswith("_")})
+        session.add(
+            Cache(
+                key=key,
+                model=model,
+                output=done.text,
+                input_tokens=done.input_tokens,
+                output_tokens=done.output_tokens,
+                latency_ms=done.latency_ms,
+                cost_usd=None if done.cost_usd is None else Decimal(str(done.cost_usd)),
+            )
+        )
+        session.flush()
+        if on_spend:
+            on_spend(done)
+        return done
+
+    return ask
+
+
+def check_judges(spec: SuiteFile, candidate_model: str) -> None:
+    """Refuse to start a run whose judge would grade its own model's outputs."""
+    for g in spec.all_graders():
+        if g.name == "judge":
+            check_not_self_judging(parse_config(g.arg), candidate_model)
+
+
 def run_suite(
     session: Session,
     spec: SuiteFile,
@@ -123,6 +182,8 @@ def run_suite(
     max_tokens_per_run: int,
     on_case: ProgressFn | None = None,
 ) -> RunSummary:
+    check_judges(spec, model)  # raises GraderConfigError before anything is written
+
     project = _get_or_create(session, Project, {"default_model": model}, name=spec.project)
     version = _get_or_create(
         session,
@@ -140,6 +201,17 @@ def run_suite(
     session.commit()
 
     summary = RunSummary(run_id=run.id, status=run.status, total=len(spec.cases))
+
+    def counted() -> None:
+        summary.api_calls += 1
+
+    def spent(done: Completion) -> None:
+        summary.tokens_spent += done.input_tokens + done.output_tokens
+        summary.cost_spent += Decimal(str(done.cost_usd or 0))
+
+    ask = cached_ask(session, complete_fn, on_call=counted, on_spend=spent)
+    deps = GraderDeps(ask=ask, candidate_model=model)
+
     consecutive_errors = 0
     for cs in spec.cases:
         if summary.tokens_spent >= max_tokens_per_run:
@@ -149,7 +221,7 @@ def run_suite(
                 f"{summary.total - len(summary.cases)} case(s) not run"
             )
             break
-        outcome = _run_case(session, spec, cs, case_rows[cs.id], run, complete_fn, summary)
+        outcome = _run_case(session, spec, cs, case_rows[cs.id], run, ask, deps, summary)
         summary.cases.append(outcome)
         summary.outcomes[outcome.outcome] += 1
         if on_case:
@@ -158,7 +230,7 @@ def run_suite(
         consecutive_errors = consecutive_errors + 1 if outcome.outcome == "error" else 0
         if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
             summary.stopped_reason = (
-                f"{consecutive_errors} model calls in a row failed, so the problem is "
+                f"{consecutive_errors} cases in a row errored, so the problem is "
                 f"probably not the cases ({outcome.failures[0]}); "
                 f"{summary.total - len(summary.cases)} case(s) not run"
             )
@@ -166,6 +238,8 @@ def run_suite(
 
     run.status = "failed" if summary.stopped_reason else "completed"
     run.error = summary.stopped_reason
+    run.tokens_spent = summary.tokens_spent
+    run.cost_spent = summary.cost_spent
     run.finished_at = datetime.now(UTC)
     session.commit()
     summary.status = run.status
@@ -178,50 +252,27 @@ def _run_case(
     cs: CaseSpec,
     case_row: Case,
     run: Run,
-    complete_fn: CompleteFn,
+    ask: CompleteFn,
+    deps: GraderDeps,
     summary: RunSummary,
 ) -> CaseOutcome:
     messages = spec.messages_for(cs)
-    key = cache_key(run.model, messages, run.params)
     result = Result(run=run, case=case_row)
     session.add(result)  # SQLAlchemy 2.0 no longer cascades this through the backref
 
-    cached = session.get(Cache, key)
-    if cached is not None:
-        cached.hit_count += 1
-        summary.cache_hits += 1
-        result.cache_hit = True
-        result.output = cached.output
-        result.input_tokens = cached.input_tokens
-        result.output_tokens = cached.output_tokens
-        result.latency_ms = cached.latency_ms
-        result.cost_usd = cached.cost_usd
+    try:
+        done = ask(run.model, messages, run.params)
+    except Exception as exc:
+        result.error = describe_error(exc)
     else:
-        summary.api_calls += 1
-        try:
-            done = complete_fn(run.model, messages, run.params)
-        except Exception as exc:
-            result.error = describe_error(exc)
-        else:
-            cost = None if done.cost_usd is None else Decimal(str(done.cost_usd))
-            result.output = done.text
-            result.input_tokens = done.input_tokens
-            result.output_tokens = done.output_tokens
-            result.latency_ms = done.latency_ms
-            result.cost_usd = cost
-            summary.tokens_spent += done.input_tokens + done.output_tokens
-            summary.cost_spent += cost or 0
-            session.add(
-                Cache(
-                    key=key,
-                    model=run.model,
-                    output=done.text,
-                    input_tokens=done.input_tokens,
-                    output_tokens=done.output_tokens,
-                    latency_ms=done.latency_ms,
-                    cost_usd=cost,
-                )
-            )
+        result.cache_hit = done.cached
+        if done.cached:
+            summary.cache_hits += 1
+        result.output = done.text
+        result.input_tokens = done.input_tokens
+        result.output_tokens = done.output_tokens
+        result.latency_ms = done.latency_ms
+        result.cost_usd = None if done.cost_usd is None else Decimal(str(done.cost_usd))
 
     failures: list[str] = []
     if result.error is None:
@@ -230,21 +281,28 @@ def _run_case(
             expect=cs.expect,
             latency_ms=result.latency_ms,
             cost_usd=None if result.cost_usd is None else float(result.cost_usd),
+            input=messages[-1]["content"],  # the case input only: the judge never sees the prompt
         )
         for g in spec.graders_for(cs):
-            verdict = build(g.name, g.arg)(seen)
+            try:
+                verdict = build(g.name, g.arg, deps)(seen)
+            except GraderRuntimeError as exc:
+                # The output is not at fault: report an error and keep it out of the verdict.
+                result.error = f"{g.display_name} could not grade: {describe_error(exc)}"
+                failures = [result.error]
+                break
             result.grades.append(
                 Grade(
-                    grader_name=g.name,
+                    grader_name=g.display_name,
                     grader_version=g.version,
                     score=verdict.score,
                     verdict=verdict.verdict,
                     reason=verdict.reason,
-                    details={"arg": g.arg},
+                    details=verdict.details,
                 )
             )
             if verdict.verdict == "fail":
-                failures.append(f"{g.name}: {verdict.reason}")
+                failures.append(f"{g.display_name}: {verdict.reason}")
     else:
         failures.append(f"model call failed: {result.error}")
 

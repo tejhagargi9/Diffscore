@@ -133,15 +133,17 @@ Don't start a phase until its gate passes. A half-finished diff engine plus a ha
 
 **Goal:** a judge whose verdicts you can defend. This is the differentiator — if you only finish four phases, finish these.
 
-- [ ] Rubric schema: criteria with names and descriptions
-- [ ] Judge grader with structured output: `score`, `failed_criterion`, `evidence` (a quote from the output)
-- [ ] Blinding — the judge prompt contains input and output only, never the prompt version or model name
-- [ ] `diffscore label <run_id>` — a terminal loop showing one output at a time, recording pass/fail into `human_label`
-- [ ] `diffscore calibrate` — `sklearn.metrics.cohen_kappa_score` of judge vs human, printed per grader
-- [ ] Position bias: pairwise mode runs both orders and keeps only agreeing verdicts
-- [ ] Verbosity check: Pearson correlation of score vs output length, flagged above 0.3
-- [ ] Self-preference block: refuse to judge model X with model X
-- [ ] Variance: judge 3× on a 20-case sample, report the spread
+- [x] Rubric schema: criteria with names and descriptions
+- [x] Judge grader with structured output: `score`, `failed_criterion`, `evidence` (a quote from the output)
+- [x] Blinding — the judge prompt contains input and output only, never the prompt version or model name
+- [x] `diffscore label <run_id>` — a terminal loop showing one output at a time, recording pass/fail into `human_label`
+- [x] `diffscore calibrate` — `sklearn.metrics.cohen_kappa_score` of judge vs human, printed per grader
+- [x] Position bias: pairwise mode runs both orders and keeps only agreeing verdicts
+- [x] Verbosity check: Pearson correlation of score vs output length, flagged above 0.3
+- [x] Self-preference block: refuse to judge model X with model X
+- [x] Variance: judge 3× on a 20-case sample, report the spread
+
+> **Status (2026-12-01):** all tooling built, including `calibrate --disagreements` and saved calibration results for the Phase 5 trust card. The gate itself waits on a hand-labelled gold set.
 
 **Gate:** `diffscore calibrate` prints a kappa of 0.6 or better, plus the three bias indicators. If kappa is below 0.6, the rubric is wrong — rewrite it and rerun. That loop *is* the phase.
 

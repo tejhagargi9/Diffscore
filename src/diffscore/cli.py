@@ -22,7 +22,8 @@ from diffscore.config import get_settings
 from diffscore.llm import describe_error
 
 if TYPE_CHECKING:
-    from diffscore.suite import LoadedSuite
+    from diffscore.llm import CompleteFn
+    from diffscore.suite import LoadedSuite, SuiteFile
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 console = Console()
@@ -69,6 +70,25 @@ def _load(path: Path) -> LoadedSuite:
         raise typer.Exit(2) from exc
 
 
+def _paced(spec: SuiteFile, rpm: float | None, judge_rpm: float | None) -> CompleteFn:
+    """The real model function, paced per model: answers at RPM, judges at JUDGE_RPM."""
+    from diffscore.judge import parse_config
+    from diffscore.llm import complete, throttled
+
+    settings = get_settings()
+    answers = rpm if rpm is not None else settings.model_rpm
+    judges = judge_rpm if judge_rpm is not None else settings.judge_rpm
+    per_model: dict[str, float | None] = {
+        parse_config(g.arg).judge_model(): judges or answers
+        for g in spec.all_graders()
+        if g.name == "judge"
+    }
+    return throttled(complete, answers, per_model=per_model)
+
+
+JUDGE_RPM_HELP = "Max judge calls per minute (default: JUDGE_RPM, else --rpm)."
+
+
 def _short(text: str, width: int = 90) -> str:
     flat = " ".join(text.split())
     return flat if len(flat) <= width else flat[: width - 3] + "..."
@@ -109,6 +129,7 @@ def run(
         float | None,
         typer.Option(help="Max model calls per minute (default: MODEL_RPM). Cache hits are free."),
     ] = None,
+    judge_rpm: Annotated[float | None, typer.Option(help=JUDGE_RPM_HELP)] = None,
     baseline: Annotated[
         str | None,
         typer.Option(
@@ -127,7 +148,6 @@ def run(
     Exits 1 on a statistically significant regression (or a run that stopped
     early), 0 otherwise, so it can gate CI.
     """
-    from diffscore.llm import complete, throttled
     from diffscore.runner import CaseOutcome, run_suite
 
     loaded = _load(suite)
@@ -151,14 +171,21 @@ def run(
         def tick(o: CaseOutcome) -> None:
             progress.update(task, advance=1, last=f"{o.key}: {o.outcome}")
 
-        summary = run_suite(
-            session,
-            loaded.spec,
-            throttled(complete, rpm if rpm is not None else settings.model_rpm),
-            model=chosen,
-            max_tokens_per_run=settings.max_tokens_per_run,
-            on_case=tick,
-        )
+        from diffscore.graders import GraderConfigError
+
+        try:
+            summary = run_suite(
+                session,
+                loaded.spec,
+                _paced(loaded.spec, rpm, judge_rpm),
+                model=chosen,
+                max_tokens_per_run=settings.max_tokens_per_run,
+                on_case=tick,
+            )
+        except GraderConfigError as exc:
+            progress.stop()
+            console.print(f"[red]cannot run:[/red] {escape(str(exc))}")
+            raise typer.Exit(2) from exc
 
     if not quiet:
         table = Table(title=f"run #{summary.run_id} | {loaded.spec.name} | {chosen}")
@@ -445,6 +472,242 @@ def show(
     )
     if run_row.error:
         console.print(f"[yellow]stopped early:[/yellow] {escape(run_row.error)}")
+
+
+@app.command()
+def label(
+    run_id: Annotated[str, typer.Argument(help="Run whose outputs you want to label.")],
+    grader: Annotated[
+        str | None,
+        typer.Option(
+            help="Judge these labels calibrate, e.g. 'judge' or 'judge:tone'. Default: the "
+            "run's only judge, or an overall label if it has none."
+        ),
+    ] = None,
+    relabel: Annotated[
+        bool, typer.Option("--relabel", help="Also show outputs you've already labelled.")
+    ] = False,
+) -> None:
+    """Label a run's outputs pass/fail yourself: the gold set the judge is measured against.
+
+    You see the input and the output, never the judge's verdict, so it can't anchor
+    you. One label covers that exact output in every run that reuses it.
+    """
+    from rich.panel import Panel
+
+    from diffscore.labeling import LabelError, judges_in_run, label_queue, rubric_lines, save_label
+
+    rid = _run_id(run_id)
+    with _db() as session:
+        if grader is None:
+            judges = judges_in_run(session, rid)
+            if len(judges) > 1:
+                console.print(f"[red]run #{rid} has several judges[/red]; pick one with --grader")
+                raise typer.Exit(2)
+            grader = judges[0] if judges else None
+        try:
+            queue = label_queue(session, rid, grader, relabel=relabel)
+        except LabelError as exc:
+            console.print(f"[red]{escape(str(exc))}[/red]")
+            raise typer.Exit(2) from exc
+        if not queue:
+            console.print(f"nothing left to label in run #{rid} for {grader or 'overall'}.")
+            return
+
+        rubric = rubric_lines(session, rid, grader) if grader else []
+        console.print(
+            f"Labelling run #{rid} for [bold]{escape(grader or 'overall quality')}[/bold]: "
+            f"{len(queue)} outputs. Keys: [bold]p[/bold]ass  [bold]f[/bold]ail  "
+            "[bold]s[/bold]kip  [bold]q[/bold]uit"
+        )
+        if rubric:
+            console.print("Judge as the rubric does. Pass only if every point holds:")
+            for line in rubric:
+                console.print(f"  - {escape(line)}")
+
+        done = 0
+        for i, item in enumerate(queue, 1):
+            console.print()
+            console.print(
+                Panel(
+                    escape(item.input), title=f"[{i}/{len(queue)}] {escape(item.case_key)}: input"
+                )
+            )
+            console.print(Panel(escape(item.output), title="output", border_style="cyan"))
+            while True:
+                key = console.input("[bold]p / f / s / q[/bold] > ").strip().lower()[:1]
+                if key in {"p", "f", "s", "q"}:
+                    break
+            if key == "q":
+                break
+            if key == "s":
+                continue
+            note = console.input("why it fails (optional) > ").strip() if key == "f" else None
+            save_label(session, item.result_id, grader, "pass" if key == "p" else "fail", note)
+            done += 1
+    console.print(
+        f"\nsaved {done} label(s). Check the judge with [bold]diffscore calibrate[/bold]."
+    )
+
+
+def _flag(ok: bool) -> str:
+    return "[green]ok[/green]" if ok else "[red]FLAG[/red]"
+
+
+@app.command()
+def calibrate(
+    suite: Annotated[Path, typer.Argument(help="Suite YAML whose judge to calibrate.")],
+    grader: Annotated[
+        str | None, typer.Option(help="Which judge, if the suite has several.")
+    ] = None,
+    judge_rpm: Annotated[float | None, typer.Option(help=JUDGE_RPM_HELP)] = None,
+    bias_checks: Annotated[
+        bool,
+        typer.Option(
+            "--bias-checks/--no-bias-checks",
+            help="Run the position and variance checks (extra judge calls).",
+        ),
+    ] = True,
+    disagreements: Annotated[
+        bool,
+        typer.Option(
+            "--disagreements",
+            help="List every output where you and the judge disagree, with its evidence.",
+        ),
+    ] = False,
+) -> None:
+    """Measure the judge against your labels: Cohen's kappa plus its known biases.
+
+    Re-judges your labelled outputs with the rubric as the suite file defines it
+    now, so after rewriting a rubric you calibrate again without regenerating
+    anything. Exits 1 if kappa is below 0.6.
+    """
+    from diffscore.calibration import (
+        KAPPA_OK,
+        MIN_LABELS_ADVISED,
+        VERBOSITY_FLAG,
+        CalibrationError,
+        save_report,
+    )
+    from diffscore.calibration import calibrate as run_calibration
+    from diffscore.runner import cached_ask
+
+    loaded = _load(suite)
+    fn = _paced(loaded.spec, None, judge_rpm)
+
+    with _db() as session, console.status("calibrating ...") as status:
+        try:
+            r = run_calibration(
+                session,
+                loaded.spec,
+                cached_ask(session, fn),
+                grader=grader,
+                position_pairs=10 if bias_checks else 0,
+                variance_cases=20 if bias_checks else 0,
+                progress=lambda msg: status.update(msg),
+            )
+        except CalibrationError as exc:
+            console.print(f"[red]{escape(str(exc))}[/red]")
+            raise typer.Exit(2) from exc
+        save_report(session, r)
+
+    a = r.agreement
+    console.print()
+    console.print(
+        f"[bold]{escape(r.grader)}[/bold] (version {r.version}, judged by {escape(r.judge_model)})"
+    )
+    console.print(f"{a.n} labelled outputs, using {escape(r.label_source)}")
+    if r.skipped or r.errors:
+        console.print(
+            f"[dim]{r.skipped} skipped (case no longer in the suite), "
+            f"{r.errors} the judge failed to grade[/dim]"
+        )
+    if a.kappa is None:
+        console.print(f"[yellow]kappa n/a:[/yellow] {escape(a.note or '')}")
+    else:
+        verdict = (
+            "[green]trustworthy[/green]"
+            if a.ok
+            else f"[red]below {KAPPA_OK}: the judge is close to guessing; rewrite the rubric[/red]"
+        )
+        console.print(
+            f"\n [bold]kappa {a.kappa:.2f}[/bold]  {verdict}   (raw agreement {a.observed:.0%})"
+        )
+    console.print(
+        f"  judge passed what you failed: {a.judge_pass_human_fail}   "
+        f"judge failed what you passed: {a.judge_fail_human_pass}"
+    )
+    if a.n and a.n < MIN_LABELS_ADVISED:
+        console.print(
+            f"  [yellow]only {a.n} labels; about {MIN_LABELS_ADVISED}-100 "
+            "make kappa stable[/yellow]"
+        )
+
+    console.print("\nbias checks")
+    v = r.verbosity
+    console.print(
+        "  verbosity        "
+        + (
+            f"r = {v.r:+.2f} (score vs length, flag > {VERBOSITY_FLAG})  {_flag(not v.flagged)}"
+            if v.r is not None
+            else "n/a (scores or lengths don't vary)"
+        )
+    )
+    sp = r.self_preference
+    console.print(
+        f"  self-preference  judge {escape(sp.judge_model)} vs outputs from "
+        f"{escape(', '.join(sp.output_models))}  {_flag(sp.ok)}"
+    )
+    if r.position is not None:
+        p = r.position
+        console.print(
+            "  position         "
+            + (
+                f"{p.consistent}/{p.pairs} pairwise verdicts survive swapping the order "
+                f"({p.rate:.0%})  {_flag(not p.flagged)}"
+                if p.rate is not None
+                else "n/a (needs two different labelled outputs for a case: label a second run)"
+            )
+        )
+    if r.variance is not None and r.variance.cases:
+        va = r.variance
+        console.print(
+            f"  variance         {va.flipped}/{va.cases} verdicts flipped across {va.repeats} "
+            f"repeats, mean score spread {va.mean_spread:.2f}  {_flag(not va.flagged)}"
+        )
+    if r.evidence_total:
+        console.print(
+            f"  evidence         {r.evidence_found}/{r.evidence_total} quotes found verbatim in "
+            "the output"
+        )
+    if disagreements and r.disagreements:
+        table = Table(title="where you and the judge disagree")
+        table.add_column("case")
+        table.add_column("you")
+        table.add_column("judge")
+        table.add_column("judge's reason and quote", overflow="fold")
+        table.add_column("output", overflow="fold")
+        for d in r.disagreements:
+            reason = f"{d.failed_criterion}: " if d.failed_criterion else ""
+            table.add_row(
+                escape(d.case_key),
+                d.human,
+                d.judge,
+                escape(f'{reason}"{d.evidence}"'),
+                escape(_short(d.output, 160)),
+            )
+        console.print()
+        console.print(table)
+        console.print(
+            "[dim]Judge too strict where you passed it, too lenient where you failed it. "
+            "Tighten the rubric wording for those criteria and calibrate again.[/dim]"
+        )
+    elif r.disagreements:
+        console.print(
+            f"{len(r.disagreements)} disagreements: see them with [bold]--disagreements[/bold]"
+        )
+    if a.kappa is not None and not a.ok:
+        raise typer.Exit(1)
 
 
 @app.command()
