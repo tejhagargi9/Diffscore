@@ -30,6 +30,19 @@ import { cn } from "@/lib/utils";
 
 type Filter = "all" | "fail" | "error";
 
+/** Where links point: the live app (/runs, /diff) or the recorded demo (/demo/...). */
+export type Links = {
+  run: (id: number) => string;
+  diff: (baseline: number, candidate: number) => string;
+  back: { href: string; label: string };
+};
+
+export const LIVE_LINKS: Links = {
+  run: (id) => `/runs/${id}`,
+  diff: (a, b) => `/diff?baseline=${a}&candidate=${b}`,
+  back: { href: "/runs", label: "All runs" },
+};
+
 export function RunView({ id }: { id: number }) {
   const qc = useQueryClient();
   const detail = useQuery({
@@ -56,8 +69,6 @@ export function RunView({ id }: { id: number }) {
     onSuccess: () => qc.invalidateQueries(),
   });
 
-  const [filter, setFilter] = useState<Filter>("all");
-
   if (detail.isPending) return <Page><Notice>Loading run #{id}…</Notice></Page>;
   if (detail.isError)
     return (
@@ -66,9 +77,47 @@ export function RunView({ id }: { id: number }) {
       </Page>
     );
 
-  const { cases } = detail.data;
-  const r = detail.data.run;
-  const suite = suites.data?.find((s) => s.id === r.suite_id);
+  return (
+    <RunBody
+      detail={detail.data}
+      diff={diff.data ?? (diff.isPending && finished ? undefined : null)}
+      suite={suites.data?.find((s) => s.id === detail.data.run.suite_id)}
+      links={LIVE_LINKS}
+      promote={{
+        onClick: () => promote.mutate(),
+        pending: promote.isPending,
+        error: promote.isError ? (promote.error as ApiError).message : undefined,
+      }}
+    />
+  );
+}
+
+/**
+ * One run, rendered from data: live from the API, or recorded for the demo.
+ * `diff` is the verdict against the baseline: undefined while loading, null if none.
+ */
+export function RunBody({
+  detail,
+  diff,
+  suite,
+  links,
+  promote,
+  banner,
+  showSpend = true,
+}: {
+  detail: RunDetail;
+  diff: Diff | null | undefined;
+  suite?: Suite;
+  links: Links;
+  promote?: { onClick: () => void; pending: boolean; error?: string };
+  banner?: React.ReactNode;
+  /** Off for recorded runs made before spend was tracked, where $0 would mislead. */
+  showSpend?: boolean;
+}) {
+  const [filter, setFilter] = useState<Filter>("all");
+  const { cases } = detail;
+  const r = detail.run;
+  const finished = !isActive(r.status);
   const judgeNames = Array.from(
     new Set(cases.flatMap((c) => c.grades.map((g) => g.grader)).filter((g) => g.startsWith("judge"))),
   );
@@ -77,9 +126,10 @@ export function RunView({ id }: { id: number }) {
   return (
     <Page>
       <header className="flex flex-col gap-3">
-        <Link href="/runs" className="text-xs text-muted-foreground hover:text-foreground">
-          ← All runs
+        <Link href={links.back.href} className="text-xs text-muted-foreground hover:text-foreground">
+          ← {links.back.label}
         </Link>
+        {banner}
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="font-mono text-2xl font-semibold tracking-tight">Run #{r.id}</h1>
           <StatusBadge status={r.status} />
@@ -99,27 +149,27 @@ export function RunView({ id }: { id: number }) {
 
       {finished ? (
         <section aria-label="Verdict against the baseline" className="hairline-lg overflow-hidden rounded-xl bg-card">
-          {diff.data ? (
+          {diff ? (
             <>
-              <VerdictBanner diff={diff.data} />
+              <VerdictBanner diff={diff} />
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
                 <span>
                   vs baseline{" "}
-                  <Link className="font-mono text-foreground hover:underline" href={`/runs/${diff.data.baseline.id}`}>
-                    #{diff.data.baseline.id}
+                  <Link className="font-mono text-foreground hover:underline" href={links.run(diff.baseline.id)}>
+                    #{diff.baseline.id}
                   </Link>{" "}
-                  · {diff.data.what_changed} · {diff.data.regressed} regressed, {diff.data.improved}{" "}
-                  improved, {diff.data.unchanged} unchanged
+                  · {diff.what_changed} · {diff.regressed} regressed, {diff.improved} improved,{" "}
+                  {diff.unchanged} unchanged
                 </span>
                 <Link
-                  href={`/diff?baseline=${diff.data.baseline.id}&candidate=${r.id}`}
+                  href={links.diff(diff.baseline.id, r.id)}
                   className="inline-flex items-center gap-1 font-medium text-foreground hover:underline"
                 >
                   Full diff <ArrowRight className="size-3" aria-hidden />
                 </Link>
               </div>
             </>
-          ) : diff.isPending ? (
+          ) : diff === undefined ? (
             <p className="px-4 py-4 text-sm text-muted-foreground">Comparing with the baseline…</p>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 text-sm text-muted-foreground">
@@ -128,28 +178,34 @@ export function RunView({ id }: { id: number }) {
                   ? "This run is the suite's baseline: later runs are compared against it."
                   : "No baseline to compare against yet."}
               </span>
-              {!r.is_baseline && r.status === "completed" ? (
-                <Button size="sm" variant="outline" onClick={() => promote.mutate()} disabled={promote.isPending}>
+              {promote && !r.is_baseline && r.status === "completed" ? (
+                <Button size="sm" variant="outline" onClick={promote.onClick} disabled={promote.pending}>
                   Make this the baseline
                 </Button>
               ) : null}
             </div>
           )}
-          {promote.isError ? (
+          {promote?.error ? (
             <div className="px-4 pb-3">
-              <Notice tone="error">{(promote.error as ApiError).message}</Notice>
+              <Notice tone="error">{promote.error}</Notice>
             </div>
           ) : null}
         </section>
       ) : null}
 
-      <TileStrip className="grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+      <TileStrip
+        className={cn("grid-cols-2 sm:grid-cols-3", showSpend ? "lg:grid-cols-6" : "lg:grid-cols-3")}
+      >
         <Tile label="Passed" value={r.passed} tone="improved" sub={`of ${r.case_count}`} />
         <Tile label="Failed" value={r.failed} tone={r.failed ? "regressed" : "default"} />
         <Tile label="Errors" value={r.errors} tone={r.errors ? "untrusted" : "default"} />
-        <Tile label="Cached" value={`${r.cache_hits}/${r.done}`} sub="free on rerun" />
-        <Tile label="Spent" value={money(r.cost_usd)} sub="answers + judge" />
-        <Tile label="Tokens" value={r.tokens.toLocaleString()} />
+        {showSpend ? (
+          <>
+            <Tile label="Cached" value={`${r.cache_hits}/${r.done}`} sub="free on rerun" />
+            <Tile label="Spent" value={money(r.cost_usd)} sub="answers + judge" />
+            <Tile label="Tokens" value={r.tokens.toLocaleString()} />
+          </>
+        ) : null}
       </TileStrip>
 
       {judgeNames.length ? (
