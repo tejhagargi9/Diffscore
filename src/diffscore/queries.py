@@ -60,7 +60,8 @@ def _summarise(run: Run) -> RunRow:
     )
 
 
-def _with_results() -> list[Any]:
+def with_results() -> list[Any]:
+    """Eager-load what summaries and diffs read: suite, results, grades, cases."""
     return [
         selectinload(Run.suite),
         selectinload(Run.results).selectinload(Result.grades),
@@ -69,14 +70,14 @@ def _with_results() -> list[Any]:
 
 
 def list_runs(session: Session, suite: str | None = None, limit: int = 20) -> list[RunRow]:
-    stmt = select(Run).options(*_with_results()).order_by(Run.id.desc()).limit(limit)
+    stmt = select(Run).options(*with_results()).order_by(Run.id.desc()).limit(limit)
     if suite:
         stmt = stmt.join(Run.suite).where(Suite.name == suite)
     return [_summarise(r) for r in session.scalars(stmt)]
 
 
 def run_detail(session: Session, run_id: int) -> tuple[RunRow, list[CaseRow]]:
-    run = session.scalars(select(Run).options(*_with_results()).where(Run.id == run_id)).first()
+    run = session.scalars(select(Run).options(*with_results()).where(Run.id == run_id)).first()
     if run is None:
         raise LookupError(f"no run with id {run_id}")
 
