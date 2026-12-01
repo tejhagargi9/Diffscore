@@ -100,7 +100,7 @@ def test_same_prompt_same_model_is_reported_as_such(session: Session) -> None:
     a = run(session, suite(3), model_where(set()))
     b = run(session, suite(3), model_where(set()))
     d = diff_runs(session, a, b)
-    assert d.what_changed == "same prompt and model"
+    assert d.what_changed == "same prompt, model and graders"
     assert d.headline == "no significant change (p = 1.00)"
 
 
@@ -161,3 +161,29 @@ def test_no_size_note_when_the_suite_is_big_enough(session: Session) -> None:
     a = run(session, suite(30), model_where(set()))
     b = run(session, suite(30, "v2"), model_where({"q0", "q1"}))
     assert diff_runs(session, a, b).too_small_note is None
+
+
+def test_a_change_in_graders_is_named_not_blamed_on_the_prompt(session: Session) -> None:
+    a = run(session, suite(4), model_where(set()))
+    stricter = SuiteFile.model_validate(
+        {**suite(4).model_dump(), "graders": [{"not_contains": "good"}]}
+    )
+    b = run(session, stricter, model_where(set()))
+    d = diff_runs(session, a, b)
+    assert d.regressed == 4  # every case now fails the new check ...
+    assert d.what_changed == "graders changed (+not_contains)"  # ... and the header says why
+
+    back = run(session, suite(4), model_where(set()))
+    assert diff_runs(session, b, back).what_changed == "graders changed (-not_contains)"
+
+
+def test_a_rewritten_judge_rubric_counts_as_a_grader_change() -> None:
+    from diffscore.diffing import Diff, RunInfo
+
+    info = RunInfo(1, 1, "s", "m", 1, "completed")
+    d = Diff(
+        a=info, b=info, cases=[], alpha=0.05, p_value=1.0, method="m", interval=None,
+        graders_a=frozenset({("judge", "1-aaaa"), ("contains", "1")}),
+        graders_b=frozenset({("judge", "1-bbbb"), ("contains", "1")}),
+    )  # fmt: skip
+    assert d.what_changed == "graders changed (judge rubric/version)"
