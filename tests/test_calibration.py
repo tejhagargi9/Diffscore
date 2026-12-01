@@ -225,3 +225,26 @@ def test_calibrate_explains_what_is_missing(session: Session) -> None:
     )
     with pytest.raises(CalibrationError, match="no `judge` grader"):
         calibrate(session, plain, cached_ask(session, World(no=set())))
+
+
+def test_disagreements_are_listed_and_reports_are_saved(session: Session) -> None:
+    from diffscore.calibration import save_report
+    from diffscore.db import JudgeCalibration
+
+    spec = make_suite(6)
+    lenient = World(no={"q0", "q1"}, lenient=frozenset({"no"}))
+    rid = run(session, spec, lenient)
+    label_all(session, rid)
+
+    r = calibrate(session, spec, cached_ask(session, lenient), variance_cases=0)
+    assert [(d.case_key, d.human, d.judge) for d in r.disagreements] == [
+        ("c00", "fail", "pass"),
+        ("c01", "fail", "pass"),
+    ]
+    assert r.disagreements[0].output == "no"
+
+    row = save_report(session, r)
+    stored = session.get(JudgeCalibration, row.id)
+    assert stored is not None
+    assert (stored.grader_name, stored.labels, stored.judge_pass_human_fail) == ("judge", 6, 2)
+    assert stored.kappa == r.agreement.kappa

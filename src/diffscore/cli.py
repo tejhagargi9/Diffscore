@@ -568,6 +568,13 @@ def calibrate(
             help="Run the position and variance checks (extra judge calls).",
         ),
     ] = True,
+    disagreements: Annotated[
+        bool,
+        typer.Option(
+            "--disagreements",
+            help="List every output where you and the judge disagree, with its evidence.",
+        ),
+    ] = False,
 ) -> None:
     """Measure the judge against your labels: Cohen's kappa plus its known biases.
 
@@ -580,10 +587,9 @@ def calibrate(
         MIN_LABELS_ADVISED,
         VERBOSITY_FLAG,
         CalibrationError,
+        save_report,
     )
-    from diffscore.calibration import (
-        calibrate as run_calibration,
-    )
+    from diffscore.calibration import calibrate as run_calibration
     from diffscore.runner import cached_ask
 
     loaded = _load(suite)
@@ -603,7 +609,7 @@ def calibrate(
         except CalibrationError as exc:
             console.print(f"[red]{escape(str(exc))}[/red]")
             raise typer.Exit(2) from exc
-        session.commit()
+        save_report(session, r)
 
     a = r.agreement
     console.print()
@@ -673,6 +679,32 @@ def calibrate(
         console.print(
             f"  evidence         {r.evidence_found}/{r.evidence_total} quotes found verbatim in "
             "the output"
+        )
+    if disagreements and r.disagreements:
+        table = Table(title="where you and the judge disagree")
+        table.add_column("case")
+        table.add_column("you")
+        table.add_column("judge")
+        table.add_column("judge's reason and quote", overflow="fold")
+        table.add_column("output", overflow="fold")
+        for d in r.disagreements:
+            reason = f"{d.failed_criterion}: " if d.failed_criterion else ""
+            table.add_row(
+                escape(d.case_key),
+                d.human,
+                d.judge,
+                escape(f'{reason}"{d.evidence}"'),
+                escape(_short(d.output, 160)),
+            )
+        console.print()
+        console.print(table)
+        console.print(
+            "[dim]Judge too strict where you passed it, too lenient where you failed it. "
+            "Tighten the rubric wording for those criteria and calibrate again.[/dim]"
+        )
+    elif r.disagreements:
+        console.print(
+            f"{len(r.disagreements)} disagreements: see them with [bold]--disagreements[/bold]"
         )
     if a.kappa is not None and not a.ok:
         raise typer.Exit(1)

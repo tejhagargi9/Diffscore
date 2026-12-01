@@ -184,6 +184,7 @@ Not until you've measured it. Label some outputs yourself, then compare:
 ```bash
 uv run diffscore label 15          # pass/fail in the terminal; the judge's verdict stays hidden
 uv run diffscore calibrate examples/support.yaml
+uv run diffscore calibrate examples/support.yaml --disagreements   # which answers you and the judge disagree on
 ```
 
 ```

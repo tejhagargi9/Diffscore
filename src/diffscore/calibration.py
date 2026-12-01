@@ -30,7 +30,7 @@ import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from diffscore.db import Project, Suite
+from diffscore.db import JudgeCalibration, Project, Suite
 from diffscore.graders import GraderRuntimeError, Output
 from diffscore.judge import (
     JudgeConfig,
@@ -40,7 +40,7 @@ from diffscore.judge import (
     run_judge,
     same_model,
 )
-from diffscore.labeling import LabeledOutput, labeled_outputs
+from diffscore.labeling import LabeledOutput, LabelVerdict, labeled_outputs
 from diffscore.llm import CompleteFn
 
 if TYPE_CHECKING:
@@ -124,7 +124,18 @@ class Variance:
 
 
 @dataclass(frozen=True)
+class Disagreement:
+    case_key: str
+    output: str
+    human: LabelVerdict
+    judge: LabelVerdict
+    failed_criterion: str | None
+    evidence: str
+
+
+@dataclass(frozen=True)
 class Report:
+    suite_id: int
     grader: str
     version: str
     judge_model: str
@@ -138,6 +149,7 @@ class Report:
     variance: Variance | None
     evidence_found: int
     evidence_total: int
+    disagreements: tuple[Disagreement, ...] = ()
 
 
 Progress = Callable[[str], None]
@@ -234,6 +246,7 @@ def calibrate(
     evidence = 0
     errors = 0
     verdicts: dict[int, JudgeVerdict] = {}
+    disagreements: list[Disagreement] = []
     for i, lab in enumerate(usable, 1):
         if progress:
             progress(f"judging labelled output {i}/{len(usable)}")
@@ -243,6 +256,17 @@ def calibrate(
             errors += 1
             continue
         verdicts[id(lab)] = v
+        if v.passed != (lab.verdict == "pass"):
+            disagreements.append(
+                Disagreement(
+                    case_key=lab.case_key,
+                    output=lab.output,
+                    human=lab.verdict,
+                    judge="pass" if v.passed else "fail",
+                    failed_criterion=v.failed_criterion,
+                    evidence=v.evidence,
+                )
+            )
         human.append(lab.verdict == "pass")
         judged.append(v.passed)
         scores.append(v.score)
@@ -303,6 +327,7 @@ def calibrate(
         )
 
     return Report(
+        suite_id=suite_id,
         grader=name,
         version=version,
         judge_model=cfg.judge_model(),
@@ -318,4 +343,32 @@ def calibrate(
         variance=variance,
         evidence_found=evidence,
         evidence_total=len(scores),
+        disagreements=tuple(disagreements),
     )
+
+
+def save_report(session: Session, report: Report) -> JudgeCalibration:
+    """Keep the result, so screens can show each judge's kappa without re-judging."""
+    a, p, va = report.agreement, report.position, report.variance
+    row = JudgeCalibration(
+        suite_id=report.suite_id,
+        grader_name=report.grader,
+        grader_version=report.version,
+        judge_model=report.judge_model,
+        labels=a.n,
+        kappa=a.kappa,
+        agreement=a.observed,
+        judge_pass_human_fail=a.judge_pass_human_fail,
+        judge_fail_human_pass=a.judge_fail_human_pass,
+        verbosity_r=report.verbosity.r,
+        self_preference_ok=report.self_preference.ok,
+        position_pairs=p.pairs if p else None,
+        position_consistent=p.consistent if p else None,
+        variance_cases=va.cases if va else None,
+        variance_flipped=va.flipped if va else None,
+        evidence_found=report.evidence_found,
+        evidence_total=report.evidence_total,
+    )
+    session.add(row)
+    session.commit()
+    return row

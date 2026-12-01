@@ -143,6 +143,8 @@ Don't start a phase until its gate passes. A half-finished diff engine plus a ha
 - [x] Self-preference block: refuse to judge model X with model X
 - [x] Variance: judge 3× on a 20-case sample, report the spread
 
+> **Status (2026-12-01):** all tooling built, including `calibrate --disagreements` and saved calibration results for the Phase 5 trust card. The gate itself waits on a hand-labelled gold set.
+
 **Gate:** `diffscore calibrate` prints a kappa of 0.6 or better, plus the three bias indicators. If kappa is below 0.6, the rubric is wrong — rewrite it and rerun. That loop *is* the phase.
 
 **Resist:** trusting a judge you haven't calibrated, even temporarily. Every number downstream inherits its error.
