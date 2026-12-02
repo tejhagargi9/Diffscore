@@ -1,6 +1,6 @@
 import { Logo, Wordmark } from "@/components/logo";
 import { Eyebrow, Shell } from "@/components/primitives";
-import { GITHUB_URL } from "@/components/site-header";
+import { GITHUB_URL } from "@/lib/site";
 
 const COLUMNS = [
   {

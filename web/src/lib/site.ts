@@ -41,3 +41,6 @@ export const SITE = {
     "eval harness",
   ],
 } as const;
+
+/** Repo URL. Lives here (not in a "use client" file) so server components can import it. */
+export const GITHUB_URL = SITE.repo;

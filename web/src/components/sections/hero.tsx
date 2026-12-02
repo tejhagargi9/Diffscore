@@ -2,7 +2,7 @@ import { ArrowRight } from "lucide-react";
 import { CommandLine } from "@/components/copy-button";
 import { GitHubIcon } from "@/components/icons";
 import { Eyebrow, Shell, WordReveal } from "@/components/primitives";
-import { GITHUB_URL } from "@/components/site-header";
+import { GITHUB_URL } from "@/lib/site";
 import { Button } from "@/components/ui/button";
 import { RunDiff } from "@/components/sections/run-diff";
 

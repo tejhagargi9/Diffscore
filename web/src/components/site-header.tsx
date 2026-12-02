@@ -24,7 +24,7 @@ const APP_NAV = [
   { href: "/#judge", label: "The judge" },
 ];
 
-export const GITHUB_URL = SITE.repo;
+const GITHUB_URL = SITE.repo;
 
 /**
  * `site` is the landing page (in-page anchors); `app` is the runs screens,
